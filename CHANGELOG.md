@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.4.0
+
+### Gesture navigation
+
+- Added non-root system-wide gesture navigation for HyperOS: swipe from the screen edges for back, swipe up for home, swipe up and hold for recent apps, and swipe along the bottom to switch apps.
+- Added a Gesture navigation settings page with accessibility setup, edge and haptic options, app switching, and a shortcut to the system navigation mode settings.
+- Added lightweight gesture feedback animations for back and bottom gestures.
+- Gestures stay active while the keyboard is open and keep typing in edge and bottom strip areas usable.
+- Keeps gesture overlays ready across screen, configuration, and navigation mode changes.
+
 ## 1.3.2
 
 - Reworked the Settings pages.

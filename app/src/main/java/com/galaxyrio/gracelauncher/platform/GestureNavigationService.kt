@@ -184,6 +184,7 @@ private class GestureNavigationController(private val service: AccessibilityServ
     private var removingOverlays = false
     private var imeChecksLeft = 0
     private var imeWatchActive = false
+    private var replayingTap = false
     private var imeHeight = 0
     private var screenHeight = 0
     private var sideTop = 0
@@ -303,6 +304,7 @@ private class GestureNavigationController(private val service: AccessibilityServ
         imeChecksLeft = 0
         imeHeight = 0
         sideNormalHeight = 0
+        replayingTap = false
         bottomListener?.cancel()
         bottomListener = null
         bottomStrip = null
@@ -435,7 +437,24 @@ private class GestureNavigationController(private val service: AccessibilityServ
         handler.removeCallbacks(imeWatchRunnable)
     }
 
+    private fun setStripsTouchable(touchable: Boolean) {
+        for (strip in listOfNotNull(leftStrip, rightStrip, bottomStrip)) {
+            val params = strip.layoutParams as? WindowManager.LayoutParams ?: continue
+            val flags = if (touchable) {
+                params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+            } else {
+                params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+            }
+            if (flags == params.flags) continue
+            params.flags = flags
+            runCatching { windowManager.updateViewLayout(strip, params) }
+        }
+    }
+
     private fun replayTap(x: Float, y: Float) {
+        if (replayingTap) return
+        replayingTap = true
+        setStripsTouchable(false)
         val path = Path().apply {
             moveTo(x, y)
             lineTo(x + 0.5f, y)
@@ -443,8 +462,26 @@ private class GestureNavigationController(private val service: AccessibilityServ
         val gesture = GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(path, 0L, 12L))
             .build()
-        runCatching { service.dispatchGesture(gesture, null, null) }
-            .onFailure { Log.w(TAG, "tap replay failed", it) }
+        var finished = false
+        fun finish() {
+            if (finished) return
+            finished = true
+            handler.post {
+                replayingTap = false
+                if (active) setStripsTouchable(true)
+            }
+        }
+        val callback = object : AccessibilityService.GestureResultCallback() {
+            override fun onCompleted(gestureDescription: GestureDescription) = finish()
+            override fun onCancelled(gestureDescription: GestureDescription) = finish()
+        }
+        val dispatched = runCatching {
+            service.dispatchGesture(gesture, callback, handler)
+        }.getOrElse {
+            Log.w(TAG, "tap replay failed", it)
+            false
+        }
+        if (!dispatched) finish() else handler.postDelayed({ finish() }, 160L)
     }
 
     private fun screenSize(): Point {
