@@ -1,6 +1,10 @@
 package com.galaxyrio.gracelauncher.platform
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.app.AppOpsManager
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
@@ -12,13 +16,18 @@ import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.content.res.Configuration
 import android.database.ContentObserver
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.Point
+import android.graphics.RectF
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.util.Log
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
@@ -26,20 +35,25 @@ import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
+import android.view.animation.DecelerateInterpolator
 import com.galaxyrio.gracelauncher.data.GestureNavigationSettings
 import com.galaxyrio.gracelauncher.data.GestureNavigationStore
 import java.util.concurrent.Executors
 import kotlin.math.abs
+
+private const val TAG = "GraceGesture"
 
 class GestureNavigationService : AccessibilityService() {
     private var controller: GestureNavigationController? = null
 
     override fun onServiceConnected() {
         super.onServiceConnected()
-        serviceInfo = serviceInfo.apply { eventTypes = 0 }
-        val next = GestureNavigationController(this)
-        controller = next
-        next.start()
+        runCatching {
+            serviceInfo = serviceInfo.apply { eventTypes = 0 }
+            val next = GestureNavigationController(this)
+            controller = next
+            next.start()
+        }.onFailure { Log.w(TAG, "gesture service start failed", it) }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -52,13 +66,13 @@ class GestureNavigationService : AccessibilityService() {
     override fun onInterrupt() = Unit
 
     override fun onUnbind(intent: Intent?): Boolean {
-        controller?.stop()
+        runCatching { controller?.stop() }
         controller = null
         return super.onUnbind(intent)
     }
 
     override fun onDestroy() {
-        controller?.stop()
+        runCatching { controller?.stop() }
         controller = null
         super.onDestroy()
     }
@@ -149,18 +163,18 @@ private class GestureNavigationController(private val service: AccessibilityServ
             refreshImeFromMetrics()
             if (imeChecksLeft > 0) {
                 imeChecksLeft--
-                handler.postDelayed(this, if (imeVisible) 220L else 160L)
+                handler.postDelayed(this, if (imeHeight > 0) 220L else 160L)
             }
         }
     }
     private val imeWatchRunnable: Runnable = object : Runnable {
         override fun run() {
-            if (!active || bottomStrip == null) {
+            if (!active || imeHeight <= 0) {
                 imeWatchActive = false
                 return
             }
             refreshImeFromMetrics()
-            if (imeVisible) handler.postDelayed(this, IME_WATCH_MS) else imeWatchActive = false
+            if (imeHeight > 0) handler.postDelayed(this, IME_WATCH_MS) else imeWatchActive = false
         }
     }
 
@@ -170,16 +184,26 @@ private class GestureNavigationController(private val service: AccessibilityServ
     private var removingOverlays = false
     private var imeChecksLeft = 0
     private var imeWatchActive = false
+    private var imeHeight = 0
+    private var screenHeight = 0
+    private var sideTop = 0
+    private var sideNormalHeight = 0
     private var bottomStrip: View? = null
     private var bottomListener: BottomTouchListener? = null
+    private var leftStrip: View? = null
+    private var rightStrip: View? = null
     private var watcher: View? = null
-    private var imeVisible = false
+    private var feedback: GestureFeedbackView? = null
 
     init {
         prefsListener = GestureNavigationStore.registerListener(service) {
             handler.post {
-                settings = GestureNavigationStore.load(service)
-                if (active) rebuild()
+                try {
+                    settings = GestureNavigationStore.load(service)
+                    if (active) rebuild()
+                } catch (error: Throwable) {
+                    Log.w(TAG, "prefs update failed", error)
+                }
             }
         }
     }
@@ -227,36 +251,49 @@ private class GestureNavigationController(private val service: AccessibilityServ
     }
 
     private fun rebuild() {
-        removeOverlays()
-        if (!settings.enabled) return
-        val size = screenSize()
-        val screenWidth = size.x
-        val screenHeight = size.y
-        val gestureMode = Settings.Secure.getString(service.contentResolver, "navigation_mode") == "2"
-        val navHeight = if (gestureMode) 0 else navigationBarHeight()
-        val bottomHeight = dp(20)
-        val statusBar = resourceDimension("status_bar_height")
-        if (settings.backEdges) {
-            val edgeWidth = dp(18)
-            val bottomLimit = screenHeight - navHeight - if (settings.bottomEdge) bottomHeight else 0
-            val height = (bottomLimit - statusBar).coerceAtLeast(0)
-            if (height > 0) {
-                addOverlay(stripView(EdgeBackTouchListener(fromLeft = true)), 0, statusBar, edgeWidth, height)
-                addOverlay(
-                    stripView(EdgeBackTouchListener(fromLeft = false)),
-                    screenWidth - edgeWidth, statusBar, edgeWidth, height,
-                )
+        try {
+            removeOverlays()
+            if (!settings.enabled) return
+            val size = screenSize()
+            val screenWidth = size.x
+            val screenHeight = size.y
+            this.screenHeight = screenHeight
+            val gestureMode = Settings.Secure.getString(service.contentResolver, "navigation_mode") == "2"
+            val navHeight = if (gestureMode) 0 else navigationBarHeight()
+            val bottomHeight = dp(20)
+            val statusBar = resourceDimension("status_bar_height")
+            sideTop = statusBar
+            if (settings.backEdges || settings.bottomEdge) {
+                val feedbackView = GestureFeedbackView(service)
+                feedback = feedbackView
+                addOverlay(feedbackView, 0, 0, screenWidth, screenHeight, touchable = false)
             }
-        }
-        if (settings.bottomEdge) {
-            val top = (screenHeight - bottomHeight - navHeight).coerceAtLeast(0)
-            val listener = BottomTouchListener()
-            val strip = stripView(listener)
-            bottomStrip = strip
-            bottomListener = listener
-            addOverlay(strip, 0, top, screenWidth, bottomHeight)
-            installKeyboardWatcher()
-            refreshImeFromMetrics()
+            if (settings.backEdges) {
+                val edgeWidth = dp(18)
+                val bottomLimit = screenHeight - navHeight - if (settings.bottomEdge) bottomHeight else 0
+                val height = (bottomLimit - statusBar).coerceAtLeast(0)
+                sideNormalHeight = height
+                if (height > 0) {
+                    val left = stripView(EdgeBackTouchListener(fromLeft = true))
+                    val right = stripView(EdgeBackTouchListener(fromLeft = false))
+                    leftStrip = left
+                    rightStrip = right
+                    addOverlay(left, 0, statusBar, edgeWidth, height)
+                    addOverlay(right, screenWidth - edgeWidth, statusBar, edgeWidth, height)
+                }
+                installKeyboardWatcher()
+                refreshImeFromMetrics()
+            }
+            if (settings.bottomEdge) {
+                val top = (screenHeight - bottomHeight - navHeight).coerceAtLeast(0)
+                val listener = BottomTouchListener()
+                val strip = stripView(listener)
+                bottomStrip = strip
+                bottomListener = listener
+                addOverlay(strip, 0, top, screenWidth, bottomHeight)
+            }
+        } catch (error: Throwable) {
+            Log.w(TAG, "rebuild failed", error)
         }
     }
 
@@ -264,11 +301,15 @@ private class GestureNavigationController(private val service: AccessibilityServ
         handler.removeCallbacks(imeCheckRunnable)
         stopImeWatch()
         imeChecksLeft = 0
-        imeVisible = false
+        imeHeight = 0
+        sideNormalHeight = 0
         bottomListener?.cancel()
         bottomListener = null
         bottomStrip = null
+        leftStrip = null
+        rightStrip = null
         watcher = null
+        feedback = null
         removingOverlays = true
         try {
             overlayViews.forEach { view -> runCatching { windowManager.removeViewImmediate(view) } }
@@ -284,16 +325,24 @@ private class GestureNavigationController(private val service: AccessibilityServ
         setOnTouchListener(listener)
     }
 
-    private fun addOverlay(view: View, x: Int, y: Int, width: Int, height: Int) {
-        val params = WindowManager.LayoutParams(
-            width,
-            height,
-            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+    private fun addOverlay(view: View, x: Int, y: Int, width: Int, height: Int, touchable: Boolean = true) {
+        val flags = if (touchable) {
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
-                WindowManager.LayoutParams.FLAG_SPLIT_TOUCH,
+                WindowManager.LayoutParams.FLAG_SPLIT_TOUCH
+        } else {
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+        }
+        val params = WindowManager.LayoutParams(
+            width,
+            height,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            flags,
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.START
@@ -343,35 +392,35 @@ private class GestureNavigationController(private val service: AccessibilityServ
 
     private fun scheduleImeChecks() {
         handler.removeCallbacks(imeCheckRunnable)
-        imeChecksLeft = if (imeVisible) 2 else 4
+        imeChecksLeft = if (imeHeight > 0) 2 else 4
         handler.postDelayed(imeCheckRunnable, 90L)
     }
 
     private fun refreshImeFromMetrics() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
-        val visible = runCatching {
-            windowManager.currentWindowMetrics.windowInsets.isVisible(WindowInsets.Type.ime())
-        }.getOrDefault(false)
-        applyImeVisible(visible)
+        val height = runCatching {
+            val insets = windowManager.currentWindowMetrics.windowInsets
+            if (insets.isVisible(WindowInsets.Type.ime())) insets.getInsets(WindowInsets.Type.ime()).bottom else 0
+        }.getOrDefault(0)
+        applyImeHeight(height)
     }
 
-    private fun applyImeVisible(visible: Boolean) {
-        if (bottomStrip == null) {
-            imeVisible = visible
-            return
-        }
-        if (visible != imeVisible) {
-            imeVisible = visible
-            val view = bottomStrip ?: return
-            val params = view.layoutParams as? WindowManager.LayoutParams ?: return
-            params.flags = if (visible) {
-                params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+    private fun applyImeHeight(height: Int) {
+        if (height != imeHeight) {
+            imeHeight = height
+            val target = if (height > 0) {
+                (screenHeight - height - sideTop).coerceAtLeast(1)
             } else {
-                params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+                sideNormalHeight
             }
-            runCatching { windowManager.updateViewLayout(view, params) }
+            for (strip in listOfNotNull(leftStrip, rightStrip)) {
+                val params = strip.layoutParams as? WindowManager.LayoutParams ?: continue
+                if (params.height == target) continue
+                params.height = target
+                runCatching { windowManager.updateViewLayout(strip, params) }
+            }
         }
-        if (visible) ensureImeWatch() else stopImeWatch()
+        if (height > 0) ensureImeWatch() else stopImeWatch()
     }
 
     private fun ensureImeWatch() {
@@ -384,6 +433,18 @@ private class GestureNavigationController(private val service: AccessibilityServ
     private fun stopImeWatch() {
         imeWatchActive = false
         handler.removeCallbacks(imeWatchRunnable)
+    }
+
+    private fun replayTap(x: Float, y: Float) {
+        val path = Path().apply {
+            moveTo(x, y)
+            lineTo(x + 0.5f, y)
+        }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0L, 12L))
+            .build()
+        runCatching { service.dispatchGesture(gesture, null, null) }
+            .onFailure { Log.w(TAG, "tap replay failed", it) }
     }
 
     private fun screenSize(): Point {
@@ -416,12 +477,12 @@ private class GestureNavigationController(private val service: AccessibilityServ
         (value * service.resources.displayMetrics.density + 0.5f).toInt()
 
     private fun haptic(view: View) {
-        if (settings.haptics) view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        if (settings.haptics) runCatching { view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY) }
     }
 
     private fun perform(action: Int): Boolean {
         val result = runCatching { service.performGlobalAction(action) }.getOrDefault(false)
-        if (bottomStrip != null) scheduleImeChecks()
+        if (settings.backEdges) scheduleImeChecks()
         return result
     }
 
@@ -439,28 +500,54 @@ private class GestureNavigationController(private val service: AccessibilityServ
         private var downX = 0f
         private var downY = 0f
         private var triggered = false
+        private var feedbackShown = false
 
         override fun onTouch(view: View, event: MotionEvent): Boolean {
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    downX = event.rawX
-                    downY = event.rawY
-                    triggered = false
-                    return true
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    if (!triggered) {
-                        val inward = if (fromLeft) event.rawX - downX else downX - event.rawX
-                        val vertical = abs(event.rawY - downY)
-                        if (inward >= dp(36) && inward > vertical) {
-                            triggered = true
-                            haptic(view)
-                            perform(AccessibilityService.GLOBAL_ACTION_BACK)
-                        }
+            try {
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        downX = event.rawX
+                        downY = event.rawY
+                        triggered = false
+                        feedbackShown = false
+                        return true
                     }
-                    return true
+                    MotionEvent.ACTION_MOVE -> {
+                        if (!triggered) {
+                            val inward = if (fromLeft) event.rawX - downX else downX - event.rawX
+                            val vertical = abs(event.rawY - downY)
+                            if (inward > dp(4) && inward >= vertical * 0.5f) {
+                                feedbackShown = true
+                                feedback?.showBack(fromLeft, event.rawY, (inward / dp(36)).coerceIn(0f, 1f))
+                            }
+                            if (inward >= dp(36) && inward > vertical) {
+                                triggered = true
+                                haptic(view)
+                                feedback?.finishBack(true)
+                                perform(AccessibilityService.GLOBAL_ACTION_BACK)
+                            }
+                        }
+                        return true
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        if (!triggered) {
+                            if (feedbackShown) feedback?.finishBack(false)
+                            val dx = abs(event.rawX - downX)
+                            val dy = abs(event.rawY - downY)
+                            if (dx <= dp(8) && dy <= dp(8)) replayTap(event.rawX, event.rawY)
+                        }
+                        feedbackShown = false
+                        return true
+                    }
+                    MotionEvent.ACTION_CANCEL -> {
+                        if (!triggered && feedbackShown) feedback?.finishBack(false)
+                        feedbackShown = false
+                        return true
+                    }
                 }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> return true
+            } catch (error: Throwable) {
+                Log.w(TAG, "edge touch failed", error)
+                return true
             }
             return false
         }
@@ -476,12 +563,17 @@ private class GestureNavigationController(private val service: AccessibilityServ
         private var activeView: View? = null
 
         private val recentsRunnable = Runnable {
-            val view = activeView ?: return@Runnable
-            if (consumed) return@Runnable
-            consumed = true
-            holding = false
-            haptic(view)
-            perform(AccessibilityService.GLOBAL_ACTION_RECENTS)
+            try {
+                val view = activeView ?: return@Runnable
+                if (consumed) return@Runnable
+                consumed = true
+                holding = false
+                haptic(view)
+                feedback?.finishBottom(GestureFeedbackView.FINISH_RECENTS)
+                perform(AccessibilityService.GLOBAL_ACTION_RECENTS)
+            } catch (error: Throwable) {
+                Log.w(TAG, "recents trigger failed", error)
+            }
         }
 
         fun cancel() {
@@ -491,74 +583,288 @@ private class GestureNavigationController(private val service: AccessibilityServ
         }
 
         override fun onTouch(view: View, event: MotionEvent): Boolean {
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    activeView = view
-                    downX = event.rawX
-                    downY = event.rawY
-                    holdAnchor = 0f
-                    holding = false
-                    consumed = false
-                    touchHandler.removeCallbacks(recentsRunnable)
-                    return true
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    if (consumed) return true
-                    val dx = event.rawX - downX
-                    val up = downY - event.rawY
-                    if (settings.appSwitching && abs(dx) >= dp(64) && abs(dx) > abs(up) * 1.5f) {
-                        consumed = true
+            try {
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        activeView = view
+                        downX = event.rawX
+                        downY = event.rawY
+                        holdAnchor = 0f
                         holding = false
+                        consumed = false
                         touchHandler.removeCallbacks(recentsRunnable)
-                        haptic(view)
-                        switchToPreviousApp()
                         return true
                     }
-                    if (up >= dp(48)) {
-                        if (!holding || abs(up - holdAnchor) > dp(12)) {
-                            holding = true
-                            holdAnchor = up
-                            touchHandler.removeCallbacks(recentsRunnable)
-                            touchHandler.postDelayed(recentsRunnable, RECENTS_HOLD_MS)
-                        }
-                    } else if (holding) {
-                        holding = false
-                        touchHandler.removeCallbacks(recentsRunnable)
-                    }
-                    return true
-                }
-                MotionEvent.ACTION_UP -> {
-                    touchHandler.removeCallbacks(recentsRunnable)
-                    if (!consumed) {
+                    MotionEvent.ACTION_MOVE -> {
+                        if (consumed) return true
                         val dx = event.rawX - downX
                         val up = downY - event.rawY
-                        if (up >= dp(48) && abs(up) > abs(dx)) {
-                            haptic(view)
-                            perform(AccessibilityService.GLOBAL_ACTION_HOME)
-                        } else if (settings.appSwitching && abs(dx) >= dp(64) && abs(dx) > abs(up) * 1.5f) {
+                        val progress = (up / dp(120)).coerceIn(0f, 1f)
+                        if (settings.appSwitching && abs(dx) >= dp(64) && abs(dx) > abs(up) * 1.5f) {
+                            consumed = true
+                            holding = false
+                            touchHandler.removeCallbacks(recentsRunnable)
+                            feedback?.showBottom(progress, dx, false)
+                            feedback?.finishBottom(GestureFeedbackView.FINISH_SWITCH, dx)
                             haptic(view)
                             switchToPreviousApp()
+                            return true
                         }
+                        if (up >= dp(48)) {
+                            if (!holding || abs(up - holdAnchor) > dp(12)) {
+                                holding = true
+                                holdAnchor = up
+                                touchHandler.removeCallbacks(recentsRunnable)
+                                touchHandler.postDelayed(recentsRunnable, RECENTS_HOLD_MS)
+                            }
+                        } else if (holding) {
+                            holding = false
+                            touchHandler.removeCallbacks(recentsRunnable)
+                        }
+                        if (up > dp(4) || abs(dx) > dp(8)) {
+                            feedback?.showBottom(progress, dx, holding)
+                        }
+                        return true
                     }
-                    holding = false
-                    activeView = null
-                    return true
+                    MotionEvent.ACTION_UP -> {
+                        touchHandler.removeCallbacks(recentsRunnable)
+                        if (!consumed) {
+                            val dx = event.rawX - downX
+                            val up = downY - event.rawY
+                            if (up >= dp(48) && abs(up) > abs(dx)) {
+                                haptic(view)
+                                feedback?.finishBottom(GestureFeedbackView.FINISH_HOME)
+                                perform(AccessibilityService.GLOBAL_ACTION_HOME)
+                            } else if (settings.appSwitching && abs(dx) >= dp(64) && abs(dx) > abs(up) * 1.5f) {
+                                haptic(view)
+                                feedback?.finishBottom(GestureFeedbackView.FINISH_SWITCH, dx)
+                                switchToPreviousApp()
+                            } else if (abs(dx) <= dp(8) && abs(up) <= dp(8)) {
+                                replayTap(event.rawX, event.rawY)
+                            } else {
+                                feedback?.finishBottom(GestureFeedbackView.FINISH_CANCEL)
+                            }
+                        }
+                        holding = false
+                        activeView = null
+                        return true
+                    }
+                    MotionEvent.ACTION_CANCEL -> {
+                        touchHandler.removeCallbacks(recentsRunnable)
+                        feedback?.finishBottom(GestureFeedbackView.FINISH_CANCEL)
+                        holding = false
+                        activeView = null
+                        return true
+                    }
                 }
-                MotionEvent.ACTION_CANCEL -> {
-                    touchHandler.removeCallbacks(recentsRunnable)
-                    holding = false
-                    activeView = null
-                    return true
-                }
+            } catch (error: Throwable) {
+                Log.w(TAG, "bottom touch failed", error)
+                return true
             }
             return false
         }
     }
 
     private companion object {
-        const val RECENTS_HOLD_MS = 300L
+        const val RECENTS_HOLD_MS = 150L
         const val REBUILD_DEBOUNCE_MS = 80L
         const val IME_WATCH_MS = 160L
+    }
+}
+
+private class GestureFeedbackView(context: Context) : View(context) {
+    companion object {
+        const val FINISH_CANCEL = 0
+        const val FINISH_HOME = 1
+        const val FINISH_RECENTS = 2
+        const val FINISH_SWITCH = 3
+    }
+
+    private val density = resources.displayMetrics.density
+    private fun dp(value: Float) = value * density
+
+    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.argb(215, 244, 244, 244)
+    }
+    private val outlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = dp(1f)
+        color = Color.argb(48, 0, 0, 0)
+    }
+    private val arrowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+        strokeWidth = dp(2.4f)
+        color = Color.argb(255, 28, 28, 28)
+    }
+    private val path = Path()
+    private val rect = RectF()
+
+    private var animator: ValueAnimator? = null
+    private var alphaFactor = 1f
+    private var scale = 1f
+    private var shiftX = 0f
+
+    private var backActive = false
+    private var backFromLeft = true
+    private var backY = 0f
+    private var backProgress = 0f
+
+    private var bottomActive = false
+    private var bottomProgress = 0f
+    private var bottomDx = 0f
+    private var bottomHolding = false
+
+    init {
+        setBackgroundColor(Color.TRANSPARENT)
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        visibility = INVISIBLE
+    }
+
+    private fun cancelAnimator() {
+        animator?.cancel()
+        animator = null
+    }
+
+    private fun animateOut(duration: Long, endScale: Float, endShiftX: Float, onEnd: () -> Unit) {
+        cancelAnimator()
+        val fromAlpha = alphaFactor
+        val fromScale = scale
+        val fromShift = shiftX
+        var cancelled = false
+        val anim = ValueAnimator.ofFloat(0f, 1f).apply {
+            this.duration = duration
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { animation ->
+                val t = animation.animatedValue as Float
+                alphaFactor = fromAlpha * (1f - t)
+                scale = fromScale + (endScale - fromScale) * t
+                shiftX = fromShift + (endShiftX - fromShift) * t
+                invalidate()
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationCancel(animation: Animator) {
+                    cancelled = true
+                }
+
+                override fun onAnimationEnd(animation: Animator) {
+                    if (cancelled) return
+                    animator = null
+                    alphaFactor = 1f
+                    scale = 1f
+                    shiftX = 0f
+                    onEnd()
+                    if (!backActive && !bottomActive) visibility = INVISIBLE
+                    invalidate()
+                }
+            })
+        }
+        animator = anim
+        anim.start()
+    }
+
+    fun showBack(fromLeft: Boolean, y: Float, progress: Float) {
+        cancelAnimator()
+        backActive = true
+        backFromLeft = fromLeft
+        backY = y
+        backProgress = progress.coerceIn(0f, 1f)
+        alphaFactor = 1f
+        scale = 1f
+        shiftX = 0f
+        if (visibility != VISIBLE) visibility = VISIBLE
+        invalidate()
+    }
+
+    fun finishBack(triggered: Boolean) {
+        if (!backActive) return
+        val shift = if (triggered) dp(16f) * if (backFromLeft) 1f else -1f else 0f
+        animateOut(if (triggered) 170L else 120L, if (triggered) 1.22f else 0.85f, shift) {
+            backActive = false
+        }
+    }
+
+    fun showBottom(progress: Float, dx: Float, holding: Boolean) {
+        cancelAnimator()
+        bottomActive = true
+        bottomProgress = progress.coerceIn(0f, 1f)
+        bottomDx = dx
+        bottomHolding = holding
+        alphaFactor = 1f
+        scale = 1f
+        shiftX = 0f
+        if (visibility != VISIBLE) visibility = VISIBLE
+        invalidate()
+    }
+
+    fun finishBottom(kind: Int, direction: Float = 0f) {
+        if (!bottomActive) return
+        val endScale = when (kind) {
+            FINISH_RECENTS -> 1.35f
+            FINISH_SWITCH -> 1.15f
+            FINISH_CANCEL -> 0.85f
+            else -> 0.9f
+        }
+        val shift = when (kind) {
+            FINISH_SWITCH -> if (direction >= 0f) dp(46f) else -dp(46f)
+            else -> 0f
+        }
+        animateOut(if (kind == FINISH_RECENTS) 190L else 140L, endScale, shift) {
+            bottomActive = false
+        }
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        try {
+            val w = width.toFloat()
+            val h = height.toFloat()
+            if (w <= 0f || h <= 0f) return
+            if (backActive) drawBack(canvas, w, h)
+            if (bottomActive) drawBottom(canvas, w, h)
+        } catch (error: Throwable) {
+            Log.w(TAG, "feedback draw failed", error)
+        }
+    }
+
+    private fun drawBack(canvas: Canvas, w: Float, h: Float) {
+        fillPaint.alpha = (215 * alphaFactor).toInt().coerceIn(0, 255)
+        outlinePaint.alpha = (48 * alphaFactor).toInt().coerceIn(0, 255)
+        arrowPaint.alpha = (255 * alphaFactor).toInt().coerceIn(0, 255)
+        val margin = dp(20f)
+        val travel = dp(44f)
+        val baseX = if (backFromLeft) {
+            margin + dp(8f) + backProgress * travel
+        } else {
+            w - margin - dp(8f) - backProgress * travel
+        }
+        val cx = baseX + shiftX
+        val cy = backY.coerceIn(dp(56f), (h - dp(88f)).coerceAtLeast(dp(56f)))
+        val radius = dp(21f) * scale
+        canvas.drawCircle(cx, cy, radius, fillPaint)
+        canvas.drawCircle(cx, cy, radius, outlinePaint)
+        val arrowW = dp(9f) * scale
+        val arrowH = dp(7.5f) * scale
+        val dir = if (backFromLeft) 1f else -1f
+        path.reset()
+        path.moveTo(cx - dir * arrowW * 0.45f, cy - arrowH)
+        path.lineTo(cx + dir * arrowW * 0.45f, cy)
+        path.lineTo(cx - dir * arrowW * 0.45f, cy + arrowH)
+        canvas.drawPath(path, arrowPaint)
+    }
+
+    private fun drawBottom(canvas: Canvas, w: Float, h: Float) {
+        fillPaint.alpha = ((if (bottomHolding) 235 else 200) * alphaFactor).toInt().coerceIn(0, 255)
+        outlinePaint.alpha = (48 * alphaFactor).toInt().coerceIn(0, 255)
+        val pillWidth = dp(if (bottomHolding) 72f else 52f) * scale
+        val pillHeight = dp(6f) * scale
+        val cx = w / 2f + bottomDx * 0.18f + shiftX
+        val cy = h - dp(26f) - bottomProgress * dp(18f)
+        rect.set(cx - pillWidth / 2f, cy - pillHeight / 2f, cx + pillWidth / 2f, cy + pillHeight / 2f)
+        val radius = pillHeight / 2f
+        canvas.drawRoundRect(rect, radius, radius, fillPaint)
+        canvas.drawRoundRect(rect, radius, radius, outlinePaint)
     }
 }
 
