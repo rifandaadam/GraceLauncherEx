@@ -1460,4 +1460,30 @@
     <string name="settings_grace_animation">Grace button animations</string>
     <string name="settings_gesture_tuning">Gesture sensitivity and accidental touch protection</string>
     <string name="settings_popup_tuning">Pop-up swipe distance and angle</string>
+
+    <!-- Gesture navigation -->
+    <string name="settings_gesture_navigation">Gesture navigation</string>
+    <string name="settings_gesture_navigation_summary">Back, home and recent apps from the screen edges</string>
+    <string name="gesture_navigation_title">Gesture navigation</string>
+    <string name="gesture_navigation_enable">Enable gesture navigation</string>
+    <string name="gesture_navigation_setup">Setup</string>
+    <string name="gesture_navigation_gestures">Gestures</string>
+    <string name="gesture_navigation_accessibility_service">Accessibility service</string>
+    <string name="gesture_navigation_service_active">Active — edge gestures are running</string>
+    <string name="gesture_navigation_service_inactive">Off — enable Grace gesture navigation in accessibility settings</string>
+    <string name="gesture_navigation_service_label">Grace gesture navigation</string>
+    <string name="gesture_navigation_accessibility_description">Detects swipes from the screen edges to go back, go home and open recent apps. No screen content is read or stored.</string>
+    <string name="gesture_navigation_system_navigation">System navigation</string>
+    <string name="gesture_navigation_system_navigation_on">Gesture navigation is on</string>
+    <string name="gesture_navigation_system_navigation_off">3-button navigation is on. Open to choose Gesture navigation; bottom gestures need the space.</string>
+    <string name="gesture_navigation_edge_back">Back gesture</string>
+    <string name="gesture_navigation_edge_back_summary">Swipe inward from the left or right screen edge.</string>
+    <string name="gesture_navigation_bottom_edge">Home and recents</string>
+    <string name="gesture_navigation_bottom_edge_summary">Swipe up from the bottom edge to go home. Swipe up and hold for recents.</string>
+    <string name="gesture_navigation_app_switch">Switch apps along the bottom edge</string>
+    <string name="gesture_navigation_app_switch_summary">Swipe left or right along the bottom edge to return to the previous app.</string>
+    <string name="gesture_navigation_haptics">Haptic feedback</string>
+    <string name="gesture_navigation_haptics_summary">Vibrate when a gesture is recognized.</string>
+    <string name="gesture_navigation_usage_access">Usage access</string>
+    <string name="gesture_navigation_usage_access_summary">Required for switching between recently used apps.</string>
 </resources>

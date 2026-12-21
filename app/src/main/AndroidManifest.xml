@@ -84,6 +84,19 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/grace_accessibility_service" />
         </service>
+        <!-- User-enabled edge gestures for back, home and recents. -->
+        <service
+            android:name=".platform.GestureNavigationService"
+            android:label="@string/gesture_navigation_service_label"
+            android:exported="true"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/gesture_navigation_service" />
+        </service>
         <!-- System-managed binding for app notification previews and media sessions. -->
         <service
             android:name=".data.media.MediaNotificationListener"
