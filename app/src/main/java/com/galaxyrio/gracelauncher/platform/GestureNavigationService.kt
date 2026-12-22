@@ -13,13 +13,17 @@ import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.content.res.Configuration
 import android.database.ContentObserver
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.Point
+import android.graphics.RectF
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import android.view.Gravity
@@ -29,6 +33,7 @@ import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
+import android.view.animation.PathInterpolator
 import com.galaxyrio.gracelauncher.data.GestureNavigationSettings
 import com.galaxyrio.gracelauncher.data.GestureNavigationStore
 import java.util.concurrent.Executors
@@ -573,25 +578,22 @@ private class GestureNavigationController(private val service: AccessibilityServ
                         return true
                     }
                     MotionEvent.ACTION_MOVE -> {
-                        if (!triggered) {
-                            val inward = if (fromLeft) event.rawX - downX else downX - event.rawX
-                            val vertical = abs(event.rawY - downY)
-                            if (inward > dp(4) && inward >= vertical * 0.5f) {
-                                feedbackShown = true
-                                feedback?.showBack(fromLeft, event.rawY, inward)
-                            }
-                            if (inward >= dp(36) && inward > vertical) {
-                                triggered = true
-                                haptic(view)
-                                feedback?.finishBack(true)
-                                perform(AccessibilityService.GLOBAL_ACTION_BACK)
-                            }
+                        val inward = if (fromLeft) event.rawX - downX else downX - event.rawX
+                        val vertical = abs(event.rawY - downY)
+                        if (inward > dp(4) && inward >= vertical * 0.5f) {
+                            feedbackShown = true
+                            feedback?.showBack(fromLeft, event.rawY, (inward / dp(36)).coerceIn(0f, 1f))
+                        }
+                        if (!triggered && inward >= dp(36) && inward > vertical) {
+                            triggered = true
+                            haptic(view)
+                            perform(AccessibilityService.GLOBAL_ACTION_BACK)
                         }
                         return true
                     }
                     MotionEvent.ACTION_UP -> {
+                        if (feedbackShown) feedback?.finishBack(triggered)
                         if (!triggered) {
-                            if (feedbackShown) feedback?.finishBack(false)
                             val dx = abs(event.rawX - downX)
                             val dy = abs(event.rawY - downY)
                             if (dx <= dp(8) && dy <= dp(8)) replayTap(event.rawX, event.rawY)
@@ -600,7 +602,7 @@ private class GestureNavigationController(private val service: AccessibilityServ
                         return true
                     }
                     MotionEvent.ACTION_CANCEL -> {
-                        if (!triggered && feedbackShown) feedback?.finishBack(false)
+                        if (feedbackShown) feedback?.finishBack(triggered)
                         feedbackShown = false
                         return true
                     }
@@ -664,7 +666,6 @@ private class GestureNavigationController(private val service: AccessibilityServ
                             consumed = true
                             holding = false
                             touchHandler.removeCallbacks(recentsRunnable)
-                            feedback?.showBottom(up, dx, downX, false)
                             feedback?.finishBottom(GestureFeedbackView.FINISH_SWITCH, dx)
                             haptic(view)
                             switchToPreviousApp()
@@ -682,7 +683,7 @@ private class GestureNavigationController(private val service: AccessibilityServ
                             touchHandler.removeCallbacks(recentsRunnable)
                         }
                         if (up > dp(4) || abs(dx) > dp(8)) {
-                            feedback?.showBottom(up, dx, downX, holding)
+                            feedback?.showBottom(progress)
                         }
                         return true
                     }
@@ -729,6 +730,278 @@ private class GestureNavigationController(private val service: AccessibilityServ
         const val RECENTS_HOLD_MS = 80L
         const val REBUILD_DEBOUNCE_MS = 80L
         const val IME_WATCH_MS = 160L
+    }
+}
+
+private class GestureFeedbackView(context: Context) : View(context) {
+    companion object {
+        const val FINISH_CANCEL = 0
+        const val FINISH_HOME = 1
+        const val FINISH_RECENTS = 2
+        const val FINISH_SWITCH = 3
+
+        private const val TONGUE_MAX_H = 42f
+        private const val TONGUE_RETRACT_MS = 224L
+        private const val DROP_RADIUS = 11f
+        private const val DROP_RISE_UNITS = 70f
+        private const val DROP_RISE_MS = 336L
+        private const val DROP_SHRINK_DELAY_MS = 84L
+        private const val DROP_SHRINK_MS = 196L
+        private const val STEAM_RADIUS = 7f
+        private const val STEAM_DELAY_MS = 140L
+        private const val STEAM_MS = 364L
+        private const val BACK_RETRACT_MS = 252L
+    }
+
+    private val waterPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = 0xFF1769AA.toInt()
+    }
+    private val path = Path()
+    private val interpolator = PathInterpolator(0.4f, 0f, 0.2f, 1f)
+    private val steamDx = floatArrayOf(-42f, -14f, 16f, 44f)
+    private val steamDy = floatArrayOf(-40f, -70f, -52f, -64f)
+
+    private var ticking = false
+    private val frameRunnable = object : Runnable {
+        override fun run() {
+            if (!advance()) {
+                ticking = false
+                return
+            }
+            postOnAnimation(this)
+        }
+    }
+
+    private var backActive = false
+    private var backFromLeft = true
+    private var backCenterY = 0f
+    private var backProgress = 0f
+    private var backRetractStart = -1L
+    private var backRetractFrom = 0f
+
+    private var bottomActive = false
+    private var bottomProgress = 0f
+    private var bottomFinishKind = FINISH_CANCEL
+    private var bottomFinishStart = -1L
+    private var bottomStartH = 0f
+
+    init {
+        setBackgroundColor(Color.TRANSPARENT)
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        visibility = INVISIBLE
+    }
+
+    private fun fosi(f: Float): Float = interpolator.getInterpolation(f.coerceIn(0f, 1f))
+
+    private fun ensureTick() {
+        if (ticking) return
+        ticking = true
+        postOnAnimation(frameRunnable)
+    }
+
+    private fun reveal() {
+        if (visibility != VISIBLE) visibility = VISIBLE
+        invalidate()
+    }
+
+    private fun hideImmediate() {
+        backActive = false
+        bottomActive = false
+        backRetractStart = -1L
+        bottomFinishStart = -1L
+        removeCallbacks(frameRunnable)
+        ticking = false
+        if (visibility != INVISIBLE) visibility = INVISIBLE
+        invalidate()
+    }
+
+    private fun advance(): Boolean {
+        val now = SystemClock.uptimeMillis()
+        if (backActive && backRetractStart >= 0 && now - backRetractStart >= BACK_RETRACT_MS) {
+            backActive = false
+            backRetractStart = -1L
+        }
+        if (bottomActive && bottomFinishStart >= 0) {
+            if (now - bottomFinishStart >= finishDuration(bottomFinishKind)) {
+                bottomActive = false
+                bottomFinishStart = -1L
+            }
+        }
+        val animating = (backActive && backRetractStart >= 0) ||
+            (bottomActive && bottomFinishStart >= 0)
+        if (!animating) {
+            if (!backActive && !bottomActive && visibility != INVISIBLE) {
+                visibility = INVISIBLE
+            }
+            invalidate()
+            return false
+        }
+        invalidate()
+        return true
+    }
+
+    private fun finishDuration(kind: Int): Long =
+        if (kind == FINISH_CANCEL) TONGUE_RETRACT_MS else STEAM_DELAY_MS + STEAM_MS
+
+    private fun tongueHeight(progress: Float): Float = TONGUE_MAX_H * progress
+
+    private fun clampBackY(y: Float): Float {
+        val s = width / 300f
+        val half = 190f * s
+        if (half * 2f >= height) return height / 2f
+        return y.coerceIn(half, height - half)
+    }
+
+    fun showBack(fromLeft: Boolean, y: Float, progress: Float) {
+        backActive = true
+        backFromLeft = fromLeft
+        backCenterY = clampBackY(y)
+        backProgress = progress.coerceIn(0f, 1f)
+        backRetractStart = -1L
+        reveal()
+    }
+
+    fun finishBack(triggered: Boolean) {
+        if (!backActive || backRetractStart >= 0) return
+        backRetractFrom = backProgress
+        backRetractStart = SystemClock.uptimeMillis()
+        ensureTick()
+    }
+
+    fun showBottom(progress: Float) {
+        if (!bottomActive || bottomFinishStart >= 0) {
+            bottomActive = true
+            bottomFinishStart = -1L
+            bottomFinishKind = FINISH_CANCEL
+        }
+        bottomProgress = progress.coerceIn(0f, 1f)
+        reveal()
+    }
+
+    fun finishBottom(kind: Int, direction: Float = 0f) {
+        if (kind == FINISH_SWITCH) {
+            hideImmediate()
+            return
+        }
+        if (!bottomActive || bottomFinishStart >= 0) return
+        bottomFinishKind = kind
+        bottomFinishStart = SystemClock.uptimeMillis()
+        bottomStartH = tongueHeight(bottomProgress)
+        ensureTick()
+    }
+
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        removeCallbacks(frameRunnable)
+        ticking = false
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        try {
+            val w = width.toFloat()
+            val h = height.toFloat()
+            if (w <= 0f || h <= 0f) return
+            val s = w / 300f
+            val now = SystemClock.uptimeMillis()
+            if (backActive) drawBack(canvas, w, s, now)
+            if (bottomActive) drawBottom(canvas, h, s, now)
+        } catch (error: Throwable) {
+            Log.w(TAG, "feedback draw failed", error)
+        }
+    }
+
+    private fun drawBack(canvas: Canvas, w: Float, s: Float, now: Long) {
+        val depthF = if (backRetractStart >= 0) {
+            val f = ((now - backRetractStart).toFloat() / BACK_RETRACT_MS).coerceIn(0f, 1f)
+            backRetractFrom * (1f - fosi(f))
+        } else {
+            backProgress
+        }
+        if (depthF <= 0.001f) return
+        val shoulderX = -24f + 20f * depthF
+        val tipX = -24f + 60f * depthF
+        path.reset()
+        path.moveTo(-24f, 140f)
+        path.lineTo(shoulderX, 140f)
+        path.cubicTo(shoulderX, 240f, tipX, 278f, tipX, 330f)
+        path.cubicTo(tipX, 382f, shoulderX, 420f, shoulderX, 520f)
+        path.lineTo(-24f, 520f)
+        path.close()
+        canvas.save()
+        if (backFromLeft) {
+            canvas.translate(0f, backCenterY)
+        } else {
+            canvas.translate(w, backCenterY)
+            canvas.scale(-1f, 1f)
+        }
+        canvas.scale(s, s)
+        canvas.translate(0f, -330f)
+        canvas.drawPath(path, waterPaint)
+        canvas.restore()
+    }
+
+    private fun drawBottom(canvas: Canvas, h: Float, s: Float, now: Long) {
+        val ty = h - 600f * s
+        canvas.save()
+        canvas.translate(0f, ty)
+        canvas.scale(s, s)
+        if (bottomActive) {
+            val finishing = bottomFinishStart >= 0
+            val elapsed = if (finishing) now - bottomFinishStart else 0L
+            val startH = if (finishing) bottomStartH else tongueHeight(bottomProgress)
+            val tongueH = if (finishing) {
+                val f = (elapsed.toFloat() / TONGUE_RETRACT_MS).coerceIn(0f, 1f)
+                startH * (1f - fosi(f))
+            } else {
+                startH
+            }
+            drawTongue(canvas, tongueH)
+            if (finishing && bottomFinishKind != FINISH_CANCEL && bottomFinishKind != FINISH_SWITCH) {
+                drawDropAndSteam(canvas, startH, elapsed)
+            }
+        }
+        canvas.restore()
+    }
+
+    private fun drawTongue(canvas: Canvas, height: Float) {
+        if (height <= 0.05f) return
+        val top = 600f - height
+        val shoulderY = 600f - 0.30f * height
+        val baseCtrlY = 600f - 0.05f * height
+        val topCtrlY = top - 0.348f * height
+        path.reset()
+        path.moveTo(40f, 610f)
+        path.lineTo(40f, 600f)
+        path.cubicTo(111.5f, baseCtrlY, 139f, shoulderY, 139f, top)
+        path.cubicTo(139f, topCtrlY, 161f, topCtrlY, 161f, top)
+        path.cubicTo(161f, shoulderY, 188.5f, baseCtrlY, 260f, 600f)
+        path.lineTo(260f, 610f)
+        path.close()
+        canvas.drawPath(path, waterPaint)
+    }
+
+    private fun drawDropAndSteam(canvas: Canvas, startH: Float, elapsed: Long) {
+        val dropY = 600f - startH
+        val rise = fosi((elapsed.toFloat() / DROP_RISE_MS).coerceIn(0f, 1f)) * DROP_RISE_UNITS
+        val shrinkT = ((elapsed - DROP_SHRINK_DELAY_MS).toFloat() / DROP_SHRINK_MS).coerceIn(0f, 1f)
+        val dropScale = 1f - fosi(shrinkT)
+        if (dropScale > 0.004f) {
+            canvas.drawCircle(150f, dropY - rise, DROP_RADIUS * dropScale, waterPaint)
+        }
+        if (elapsed >= STEAM_DELAY_MS) {
+            val u = fosi(((elapsed - STEAM_DELAY_MS).toFloat() / STEAM_MS).coerceIn(0f, 1f))
+            val alpha = (1f - u).coerceIn(0f, 1f)
+            if (alpha > 0.004f) {
+                waterPaint.alpha = (alpha * 255f).toInt().coerceIn(0, 255)
+                val r = STEAM_RADIUS * (1f - 0.8f * u)
+                val baseY = dropY - DROP_RISE_UNITS
+                for (i in 0 until 4) {
+                    canvas.drawCircle(150f + steamDx[i] * u, baseY + steamDy[i] * u, r, waterPaint)
+                }
+                waterPaint.alpha = 255
+            }
+        }
     }
 }
 

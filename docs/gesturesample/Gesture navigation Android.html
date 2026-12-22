@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Gesture navigation Android</title>
+<meta name="claude:search" content="Demo animasi gesture navigation Android: geser ke home, recents, kembali, dan pindah aplikasi. Bergaya flat dengan efek tarikan air di layar ponsel.">
+<style>
+:root{--latar:#e8f4f6;--teks:#12324a;--air:#1769aa;color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--latar:#10253f;--teks:#e3f4f8;--air:#3aa0d8;color-scheme:dark}}
+:root[data-theme="dark"]{--latar:#10253f;--teks:#e3f4f8;--air:#3aa0d8;color-scheme:dark}
+:root{box-sizing:border-box;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}
+html,body{height:100%;margin:0}
+body{background:var(--latar);color:var(--teks);font:15px system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;gap:10px;padding:12px;box-sizing:border-box}
+nav{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
+button{font:inherit;color:inherit;background:none;border:2px solid var(--air);border-radius:99px;padding:6px 14px;cursor:pointer}
+button[aria-pressed="true"]{background:var(--air);color:#fff}
+svg{flex:1;min-height:0;max-width:100%}
+p{margin:0;text-align:center;min-height:2.6em}
+</style>
+</head>
+<body>
+<nav id="menu"></nav>
+<svg viewBox="-8 -8 316 616" role="img" aria-label="Simulasi gestur di layar ponsel">
+  <defs>
+    <clipPath id="layar"><rect width="300" height="600" rx="30"/></clipPath>
+    <filter id="lengket" filterUnits="userSpaceOnUse" x="-60" y="-60" width="420" height="720" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="6"/>
+      <feColorMatrix values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 28 -12"/>
+    </filter>
+  </defs>
+  <g clip-path="url(#layar)">
+    <rect width="300" height="600" fill="#264653"/>
+    <g id="ikon"></g>
+    <g id="kartu"></g>
+    <g filter="url(#lengket)" style="fill:var(--air)"><g id="air"><path id="lidah"/><circle id="kepala"/></g><circle id="tetes"/></g>
+    <g id="uap" style="fill:var(--air)"></g>
+    <rect id="pil" x="100" y="584" width="100" height="6" rx="3" fill="#fff" stroke="#12324a" stroke-opacity=".4"/>
+    <circle id="cincin" fill="none" stroke="#fff" stroke-width="3"/>
+    <circle id="jari" r="18" fill="#fff" stroke="#12324a" stroke-width="2"/>
+  </g>
+  <rect x="-4" y="-4" width="308" height="608" rx="34" fill="none" stroke="#0b1b2b" stroke-width="8"/>
+</svg>
+<p id="ket" aria-live="polite"></p>
+<script>
+const NS="http://www.w3.org/2000/svg", $=id=>document.getElementById(id);
+function buat(induk,tag,a){const e=document.createElementNS(NS,tag);for(const k in a)e.setAttribute(k,a[k]);induk.appendChild(e);return e}
+const set=(e,a)=>{for(const k in a)e.setAttribute(k,a[k])};
+const batas=v=>Math.max(0,Math.min(1,v));
+const fase=(p,a,b)=>{const t=batas((p-a)/(b-a));return t*t*(3-2*t)};
+const mix=(a,b,t)=>a+(b-a)*t;
+
+for(let i=0;i<16;i++)buat($("ikon"),"rect",{x:30+(i%4)*68,y:80+(i>>2)*90,width:38,height:38,rx:13,fill:["#e76f51","#f4a261","#e9c46a","#2a9d8f"][(i*3)%4]});
+
+// tiga aplikasi tiruan
+const [lalu,kini,lain]=["#e9c46a","#f1faee","#f4a261"].map(warna=>{
+  const g=buat($("kartu"),"g",{});
+  buat(g,"rect",{width:300,height:600,rx:30,fill:warna});
+  buat(g,"rect",{x:24,y:44,width:150,height:22,rx:11,fill:"#264653"});
+  for(let i=0;i<5;i++)buat(g,"rect",{x:24,y:100+i*84,width:252,height:64,rx:14,fill:"#264653",opacity:.18});
+  return g;
+});
+const taruh=(g,x,y,s,o=1)=>set(g,{transform:`translate(${x} ${y}) scale(${s}) translate(-150 -300)`,opacity:o});
+
+// tarikan air dari tepi; arah "atas" lokal, diputar untuk tepi samping
+function lidah(x,y,putar,h,lebar,ujung=true){
+  const n=11;
+  set($("air"),{transform:`translate(${x} ${y}) rotate(${putar})`});
+  set($("lidah"),{d:h<1?"":`M${-lebar} 24V10C${-lebar*.35} 6 ${-n} ${-h*.3} ${-n} ${-h}H${n}C${n} ${-h*.3} ${lebar*.35} 6 ${lebar} 10V24Z`});
+  set($("kepala"),{cy:-h,r:ujung?n*batas(h/45):0});
+}
+const uap=Array.from({length:7},()=>buat($("uap"),"circle",{r:0}));
+
+// tarikan dari bawah: saat dilepas (t0) tetesan detach lalu menguap
+function lepasTetes(p,t0,tarik){
+  const lepas=p>=t0, surut=1-(1-batas((p-t0)/.08))**3;
+  lidah(150,600,0,42*tarik*(1-surut),110,!lepas);
+  const naik=1-(1-batas((p-t0)/.12))**2;
+  set($("tetes"),{cx:150,cy:558-70*naik,r:lepas?11*(1-fase(p,t0+.03,t0+.1)):0});
+  const u=batas((p-t0-.05)/.13);
+  uap.forEach((c,i)=>{const arah=(i-3)/3;
+    set(c,{cx:150+arah*44*u+5*Math.sin(u*8+i),cy:488-(40+(i%3)*24)*u,r:(9-(i%3)*2)*(1-u),opacity:u>0&&u<1?1-u:0});
+  });
+}
+
+const GESTUR={
+  home:{nama:"Home",ket:"Geser ke atas dari bawah lalu lepas untuk ke layar utama.",
+    gambar(p){
+      const tarik=fase(p,.12,.45), pergi=fase(p,.45,.7);
+      taruh(kini,150,mix(mix(300,230,tarik),100,pergi),mix(mix(1,.6,tarik),.12,pergi),1-fase(p,.6,.72));
+      lepasTetes(p,.45,tarik);
+      return {x:150,y:mix(586,360,tarik),sentuh:p<.45};
+    }},
+  recents:{nama:"Recents",ket:"Geser ke atas, tahan sebentar, lalu lepas untuk melihat aplikasi terbaru.",
+    gambar(p){
+      const tarik=fase(p,.1,.35), buka=fase(p,.55,.75);
+      const s=mix(mix(1,.62,tarik),.66,buka), y=mix(mix(300,250,tarik),290,buka);
+      taruh(kini,150,y,s);
+      taruh(lalu,mix(-200,-66,buka),y,s);
+      taruh(lain,mix(500,366,buka),y,s);
+      lepasTetes(p,.65,tarik);
+      return {x:150,y:mix(586,370,tarik),sentuh:p<.65,tahan:p>.35&&p<.65?((p-.35)*9)%1:0};
+    }},
+  back:{nama:"Back",ket:"Geser dari tepi kiri atau kanan ke tengah untuk kembali.",
+    gambar(p){
+      const tarik=fase(p,.12,.45), pergi=fase(p,.55,.78);
+      taruh(lalu,mix(110,150,pergi),300,1);
+      taruh(kini,mix(150,460,pergi),300,1);
+      const h=36*tarik*(1-fase(p,.53,.62));
+      lidah(0,330,90,0,0,false); // tanpa leher: cukup tonjolan landai
+      if(h>=1)set($("lidah"),{d:`M-190 24V4C-90 4 -52 ${-h} 0 ${-h}C52 ${-h} 90 4 190 4V24Z`});
+      return {x:mix(6,110,tarik),y:330,sentuh:p<.53};
+    }},
+  pindah:{nama:"Pindah aplikasi",ket:"Geser bilah bawah ke samping untuk pindah aplikasi.",
+    gambar(p){
+      const tarik=fase(p,.15,.5), snap=fase(p,.5,.72);
+      const dx=mix(150*tarik,316,snap), s=1-.08*(fase(p,.1,.25)-fase(p,.65,.8));
+      taruh(kini,150+dx,300,s);
+      taruh(lalu,-166+dx,300,s);
+      return {x:mix(80,230,tarik),y:588,sentuh:p<.5,pil:40*(tarik-snap)};
+    }}
+};
+
+let pilihan="auto", mulai=performance.now();
+const kunci=Object.keys(GESTUR), diam=matchMedia("(prefers-reduced-motion: reduce)").matches;
+[["auto","Otomatis"],...kunci.map(k=>[k,GESTUR[k].nama])].forEach(([k,nama])=>{
+  const b=document.createElement("button");b.textContent=nama;b.dataset.k=k;
+  b.setAttribute("aria-pressed",k===pilihan);
+  b.onclick=()=>{pilihan=k;mulai=performance.now();document.querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",x===b));if(diam)gambar(mulai)};
+  $("menu").appendChild(b);
+});
+
+function gambar(t){
+  const lama=Math.max(0,t-mulai), D=2800;
+  const k=pilihan==="auto"?kunci[Math.floor(lama/D)%4]:pilihan;
+  const p=diam?.45:(lama%D)/D;
+  [lalu,kini,lain].forEach(g=>g.setAttribute("opacity",0));
+  set($("tetes"),{r:0}); uap.forEach(c=>set(c,{opacity:0}));
+  const h=GESTUR[k].gambar(p);
+  set($("jari"),{cx:h.x,cy:h.y,"fill-opacity":.6,opacity:h.sentuh?fase(p,.02,.1):0});
+  set($("cincin"),{cx:h.x,cy:h.y,r:18+22*(h.tahan||0),opacity:h.tahan?1-h.tahan:0});
+  $("pil").setAttribute("x",100+(h.pil||0));
+  if($("ket").textContent!==GESTUR[k].ket)$("ket").textContent=GESTUR[k].ket;
+  if(!diam)requestAnimationFrame(gambar);
+}
+requestAnimationFrame(gambar);
+</script>
+</body>
+</html>

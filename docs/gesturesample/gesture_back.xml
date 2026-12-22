@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="utf-8"?>
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt">
+    <aapt:attr name="android:drawable">
+        <vector android:width="300dp" android:height="600dp" android:viewportWidth="300" android:viewportHeight="600">
+            <path android:name="latar" android:pathData="M0,0h300v600h-300Z" android:fillColor="#264653"/>
+            <path android:name="ikon" android:pathData="M43,80h12a13,13 0 0 1 13,13v12a13,13 0 0 1 -13,13h-12a13,13 0 0 1 -13,-13v-12a13,13 0 0 1 13,-13ZM111,80h12a13,13 0 0 1 13,13v12a13,13 0 0 1 -13,13h-12a13,13 0 0 1 -13,-13v-12a13,13 0 0 1 13,-13ZM179,80h12a13,13 0 0 1 13,13v12a13,13 0 0 1 -13,13h-12a13,13 0 0 1 -13,-13v-12a13,13 0 0 1 13,-13ZM247,80h12a13,13 0 0 1 13,13v12a13,13 0 0 1 -13,13h-12a13,13 0 0 1 -13,-13v-12a13,13 0 0 1 13,-13ZM43,170h12a13,13 0 0 1 13,13v12a13,13 0 0 1 -13,13h-12a13,13 0 0 1 -13,-13v-12a13,13 0 0 1 13,-13ZM111,170h12a13,13 0 0 1 13,13v12a13,13 0 0 1 -13,13h-12a13,13 0 0 1 -13,-13v-12a13,13 0 0 1 13,-13ZM179,170h12a13,13 0 0 1 13,13v12a13,13 0 0 1 -13,13h-12a13,13 0 0 1 -13,-13v-12a13,13 0 0 1 13,-13ZM247,170h12a13,13 0 0 1 13,13v12a13,13 0 0 1 -13,13h-12a13,13 0 0 1 -13,-13v-12a13,13 0 0 1 13,-13ZM43,260h12a13,13 0 0 1 13,13v12a13,13 0 0 1 -13,13h-12a13,13 0 0 1 -13,-13v-12a13,13 0 0 1 13,-13ZM111,260h12a13,13 0 0 1 13,13v12a13,13 0 0 1 -13,13h-12a13,13 0 0 1 -13,-13v-12a13,13 0 0 1 13,-13ZM179,260h12a13,13 0 0 1 13,13v12a13,13 0 0 1 -13,13h-12a13,13 0 0 1 -13,-13v-12a13,13 0 0 1 13,-13ZM247,260h12a13,13 0 0 1 13,13v12a13,13 0 0 1 -13,13h-12a13,13 0 0 1 -13,-13v-12a13,13 0 0 1 13,-13ZM43,350h12a13,13 0 0 1 13,13v12a13,13 0 0 1 -13,13h-12a13,13 0 0 1 -13,-13v-12a13,13 0 0 1 13,-13ZM111,350h12a13,13 0 0 1 13,13v12a13,13 0 0 1 -13,13h-12a13,13 0 0 1 -13,-13v-12a13,13 0 0 1 13,-13ZM179,350h12a13,13 0 0 1 13,13v12a13,13 0 0 1 -13,13h-12a13,13 0 0 1 -13,-13v-12a13,13 0 0 1 13,-13ZM247,350h12a13,13 0 0 1 13,13v12a13,13 0 0 1 -13,13h-12a13,13 0 0 1 -13,-13v-12a13,13 0 0 1 13,-13Z" android:fillColor="#E9C46A"/>
+            <group android:name="lalu" android:pivotX="150" android:pivotY="300" android:translateX="-40">
+                <path android:name="lalu_bg" android:pathData="M30,0h240a30,30 0 0 1 30,30v540a30,30 0 0 1 -30,30h-240a30,30 0 0 1 -30,-30v-540a30,30 0 0 1 30,-30Z" android:fillColor="#E9C46A"/>
+                <path android:name="lalu_isi" android:pathData="M35,44h128a11,11 0 0 1 11,11v0a11,11 0 0 1 -11,11h-128a11,11 0 0 1 -11,-11v0a11,11 0 0 1 11,-11ZM38,100h224a14,14 0 0 1 14,14v36a14,14 0 0 1 -14,14h-224a14,14 0 0 1 -14,-14v-36a14,14 0 0 1 14,-14ZM38,184h224a14,14 0 0 1 14,14v36a14,14 0 0 1 -14,14h-224a14,14 0 0 1 -14,-14v-36a14,14 0 0 1 14,-14ZM38,268h224a14,14 0 0 1 14,14v36a14,14 0 0 1 -14,14h-224a14,14 0 0 1 -14,-14v-36a14,14 0 0 1 14,-14ZM38,352h224a14,14 0 0 1 14,14v36a14,14 0 0 1 -14,14h-224a14,14 0 0 1 -14,-14v-36a14,14 0 0 1 14,-14ZM38,436h224a14,14 0 0 1 14,14v36a14,14 0 0 1 -14,14h-224a14,14 0 0 1 -14,-14v-36a14,14 0 0 1 14,-14Z" android:fillColor="#66264653"/>
+            </group>
+            <group android:name="kini" android:pivotX="150" android:pivotY="300" android:translateX="0">
+                <path android:name="kini_bg" android:pathData="M30,0h240a30,30 0 0 1 30,30v540a30,30 0 0 1 -30,30h-240a30,30 0 0 1 -30,-30v-540a30,30 0 0 1 30,-30Z" android:fillColor="#F1FAEE"/>
+                <path android:name="kini_isi" android:pathData="M35,44h128a11,11 0 0 1 11,11v0a11,11 0 0 1 -11,11h-128a11,11 0 0 1 -11,-11v0a11,11 0 0 1 11,-11ZM38,100h224a14,14 0 0 1 14,14v36a14,14 0 0 1 -14,14h-224a14,14 0 0 1 -14,-14v-36a14,14 0 0 1 14,-14ZM38,184h224a14,14 0 0 1 14,14v36a14,14 0 0 1 -14,14h-224a14,14 0 0 1 -14,-14v-36a14,14 0 0 1 14,-14ZM38,268h224a14,14 0 0 1 14,14v36a14,14 0 0 1 -14,14h-224a14,14 0 0 1 -14,-14v-36a14,14 0 0 1 14,-14ZM38,352h224a14,14 0 0 1 14,14v36a14,14 0 0 1 -14,14h-224a14,14 0 0 1 -14,-14v-36a14,14 0 0 1 14,-14ZM38,436h224a14,14 0 0 1 14,14v36a14,14 0 0 1 -14,14h-224a14,14 0 0 1 -14,-14v-36a14,14 0 0 1 14,-14Z" android:fillColor="#66264653"/>
+            </group>
+            <path android:name="air" android:pathData="M-24,140L-24,140C-24,240 -24,278 -24,330C-24,382 -24,420 -24,520L-24,520Z" android:fillColor="#1769AA"/>
+            <group android:name="pil_g" android:pivotX="0" android:pivotY="0">
+                <path android:name="pil" android:pathData="M103,584h94a3,3 0 0 1 3,3v0a3,3 0 0 1 -3,3h-94a3,3 0 0 1 -3,-3v0a3,3 0 0 1 3,-3Z" android:fillColor="#FFFFFF"/>
+            </group>
+            <group android:name="jari_g" android:pivotX="0" android:pivotY="0" android:translateX="0">
+                <path android:name="jari" android:pathData="M-12,330a18,18 0 1,0 36,0a18,18 0 1,0 -36,0Z" android:fillColor="#FFFFFF" android:fillAlpha="0"/>
+            </group>
+        </vector>
+    </aapt:attr>
+    <target android:name="lalu">
+        <aapt:attr name="android:animation">
+            <set>
+                <set android:ordering="sequentially">
+                    <objectAnimator android:propertyName="translateX" android:duration="1540" android:valueFrom="-40" android:valueTo="-40" android:valueType="floatType" android:interpolator="@android:interpolator/fast_out_slow_in"/>
+                    <objectAnimator android:propertyName="translateX" android:duration="644" android:valueFrom="-40" android:valueTo="0" android:valueType="floatType" android:interpolator="@android:interpolator/fast_out_slow_in"/>
+                    <objectAnimator android:propertyName="translateX" android:duration="616" android:valueFrom="0" android:valueTo="0" android:valueType="floatType" android:interpolator="@android:interpolator/fast_out_slow_in"/>
+                </set>
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="kini">
+        <aapt:attr name="android:animation">
+            <set>
+                <set android:ordering="sequentially">
+                    <objectAnimator android:propertyName="translateX" android:duration="1540" android:valueFrom="0" android:valueTo="0" android:valueType="floatType" android:interpolator="@android:interpolator/fast_out_slow_in"/>
+                    <objectAnimator android:propertyName="translateX" android:duration="644" android:valueFrom="0" android:valueTo="310" android:valueType="floatType" android:interpolator="@android:interpolator/fast_out_slow_in"/>
+                    <objectAnimator android:propertyName="translateX" android:duration="616" android:valueFrom="310" android:valueTo="310" android:valueType="floatType" android:interpolator="@android:interpolator/fast_out_slow_in"/>
+                </set>
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="air">
+        <aapt:attr name="android:animation">
+            <set>
+                <set android:ordering="sequentially">
+                    <objectAnimator android:propertyName="pathData" android:duration="336" android:valueFrom="M-24,140L-24,140C-24,240 -24,278 -24,330C-24,382 -24,420 -24,520L-24,520Z" android:valueTo="M-24,140L-24,140C-24,240 -24,278 -24,330C-24,382 -24,420 -24,520L-24,520Z" android:valueType="pathType" android:interpolator="@android:interpolator/fast_out_slow_in"/>
+                    <objectAnimator android:propertyName="pathData" android:duration="924" android:valueFrom="M-24,140L-24,140C-24,240 -24,278 -24,330C-24,382 -24,420 -24,520L-24,520Z" android:valueTo="M-24,140L-4,140C-4,240 36,278 36,330C36,382 -4,420 -4,520L-24,520Z" android:valueType="pathType" android:interpolator="@android:interpolator/fast_out_slow_in"/>
+                    <objectAnimator android:propertyName="pathData" android:duration="224" android:valueFrom="M-24,140L-4,140C-4,240 36,278 36,330C36,382 -4,420 -4,520L-24,520Z" android:valueTo="M-24,140L-4,140C-4,240 36,278 36,330C36,382 -4,420 -4,520L-24,520Z" android:valueType="pathType" android:interpolator="@android:interpolator/fast_out_slow_in"/>
+                    <objectAnimator android:propertyName="pathData" android:duration="252" android:valueFrom="M-24,140L-4,140C-4,240 36,278 36,330C36,382 -4,420 -4,520L-24,520Z" android:valueTo="M-24,140L-24,140C-24,240 -24,278 -24,330C-24,382 -24,420 -24,520L-24,520Z" android:valueType="pathType" android:interpolator="@android:interpolator/fast_out_slow_in"/>
+                    <objectAnimator android:propertyName="pathData" android:duration="1064" android:valueFrom="M-24,140L-24,140C-24,240 -24,278 -24,330C-24,382 -24,420 -24,520L-24,520Z" android:valueTo="M-24,140L-24,140C-24,240 -24,278 -24,330C-24,382 -24,420 -24,520L-24,520Z" android:valueType="pathType" android:interpolator="@android:interpolator/fast_out_slow_in"/>
+                </set>
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="jari">
+        <aapt:attr name="android:animation">
+            <set>
+                <set android:ordering="sequentially">
+                    <objectAnimator android:propertyName="fillAlpha" android:duration="56" android:valueFrom="0" android:valueTo="0" android:valueType="floatType" android:interpolator="@android:interpolator/fast_out_slow_in"/>
+                    <objectAnimator android:propertyName="fillAlpha" android:duration="224" android:valueFrom="0" android:valueTo="0.7" android:valueType="floatType" android:interpolator="@android:interpolator/fast_out_slow_in"/>
+                    <objectAnimator android:propertyName="fillAlpha" android:duration="1204" android:valueFrom="0.7" android:valueTo="0.7" android:valueType="floatType" android:interpolator="@android:interpolator/fast_out_slow_in"/>
+                    <objectAnimator android:propertyName="fillAlpha" android:duration="112" android:valueFrom="0.7" android:valueTo="0" android:valueType="floatType" android:interpolator="@android:interpolator/fast_out_slow_in"/>
+                    <objectAnimator android:propertyName="fillAlpha" android:duration="1204" android:valueFrom="0" android:valueTo="0" android:valueType="floatType" android:interpolator="@android:interpolator/fast_out_slow_in"/>
+                </set>
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="jari_g">
+        <aapt:attr name="android:animation">
+            <set>
+                <set android:ordering="sequentially">
+                    <objectAnimator android:propertyName="translateX" android:duration="336" android:valueFrom="0" android:valueTo="0" android:valueType="floatType" android:interpolator="@android:interpolator/fast_out_slow_in"/>
+                    <objectAnimator android:propertyName="translateX" android:duration="924" android:valueFrom="0" android:valueTo="104" android:valueType="floatType" android:interpolator="@android:interpolator/fast_out_slow_in"/>
+                    <objectAnimator android:propertyName="translateX" android:duration="1540" android:valueFrom="104" android:valueTo="104" android:valueType="floatType" android:interpolator="@android:interpolator/fast_out_slow_in"/>
+                </set>
+            </set>
+        </aapt:attr>
+    </target>
+</animated-vector>
