@@ -124,6 +124,26 @@ class GestureNavigationService : AccessibilityService() {
         internal fun isGestureNavigation(context: Context): Boolean =
             Settings.Secure.getString(context.contentResolver, "navigation_mode") == "2"
 
+        internal fun isGesturePillHidden(context: Context): Boolean =
+            Settings.Global.getInt(context.contentResolver, "hide_gesture_line", 0) == 1
+
+        internal fun canHideGesturePill(context: Context): Boolean = runCatching {
+            context.checkSelfPermission(android.Manifest.permission.WRITE_SECURE_SETTINGS) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+        }.getOrDefault(false)
+
+        internal fun setGesturePillHidden(context: Context, hidden: Boolean): Boolean = runCatching {
+            Settings.Global.putInt(context.contentResolver, "hide_gesture_line", if (hidden) 1 else 0)
+            true
+        }.onFailure {
+            GestureDiag.log(context, "hide_gesture_line write failed", it)
+        }.getOrDefault(false)
+
+        internal fun openGestureNavigationSettings(context: Context) {
+            if (start(context, Intent("com.android.settings.GESTURE_NAVIGATION_SETTINGS"))) return
+            openNavigationModeSettings(context)
+        }
+
         internal fun hasUsageAccess(context: Context): Boolean {
             val appOps = context.getSystemService(AppOpsManager::class.java) ?: return false
             val mode = runCatching {

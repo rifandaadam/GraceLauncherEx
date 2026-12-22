@@ -316,11 +316,19 @@ internal fun SettingsHeading(text: String) {
 
 /** Shared feature master switch; ordinary settings below remain segmented rows. */
 @Composable
-internal fun SettingsFeatureBanner(title: String, checked: Boolean, tag: String, onCheckedChange: (Boolean) -> Unit) {
+internal fun SettingsFeatureBanner(
+    title: String,
+    checked: Boolean,
+    tag: String,
+    enabled: Boolean = true,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    val editable = enabled && LocalSettingsStorageState.current.canEdit
     Column(Modifier.padding(vertical = 24.dp)) {
         Surface(
-            checked = checked, onCheckedChange = onCheckedChange,
-            enabled = LocalSettingsStorageState.current.canEdit,
+            checked = checked,
+            onCheckedChange = { value -> if (editable) onCheckedChange(value) },
+            enabled = editable,
             modifier = Modifier.fillMaxWidth().testTag(tag), shape = CircleShape,
             color = if (checked) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceBright,
             contentColor = if (checked) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
@@ -328,7 +336,7 @@ internal fun SettingsFeatureBanner(title: String, checked: Boolean, tag: String,
             Row(Modifier.heightIn(min = 72.dp).padding(horizontal = 24.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.width(16.dp))
-                Switch(checked, null, enabled = LocalSettingsStorageState.current.canEdit)
+                Switch(checked, null, enabled = editable)
             }
         }
     }

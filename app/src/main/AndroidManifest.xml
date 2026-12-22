@@ -15,6 +15,10 @@
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <!-- Ordinary permission for the opt-in Lab status-bar API path; no accessibility access. -->
     <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
+    <!-- Hide the HyperOS gesture pill (hide_gesture_line); granted with adb pm grant. -->
+    <uses-permission
+        android:name="android.permission.WRITE_SECURE_SETTINGS"
+        tools:ignore="ProtectedPermissions" />
     <!-- Hidden profiles are accessible only while Grace holds the default HOME role. -->
     <uses-permission android:name="android.permission.ACCESS_HIDDEN_PROFILES" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />

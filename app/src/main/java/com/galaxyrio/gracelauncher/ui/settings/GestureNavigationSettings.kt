@@ -25,6 +25,22 @@ import com.galaxyrio.gracelauncher.ui.components.LauncherIcon
 import com.galaxyrio.gracelauncher.ui.components.LauncherSymbol
 
 @Composable
+internal fun DeviceSpecificSettingsScreen(onBack: () -> Unit, navigate: (SettingsPage) -> Unit) {
+    SettingsScaffold(stringResource(R.string.settings_device_specific), "device_specific", onBack) { padding ->
+        SettingsList(padding) {
+            item {
+                SettingsActionItem(
+                    stringResource(R.string.gesture_navigation_title),
+                    stringResource(R.string.settings_hyperos_gesture_navigation_summary),
+                    0, 1, "device_specific_gesture_navigation",
+                    leading = { LauncherIcon(LauncherSymbol.Gesture) },
+                ) { navigate(SettingsPage.GestureNavigation) }
+            }
+        }
+    }
+}
+
+@Composable
 internal fun GestureNavigationSettingsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -32,6 +48,8 @@ internal fun GestureNavigationSettingsScreen(onBack: () -> Unit) {
     var serviceEnabled by remember { mutableStateOf(GestureNavigationService.isEnabled(context)) }
     var usageAccess by remember { mutableStateOf(GestureNavigationService.hasUsageAccess(context)) }
     var gestureNavigationActive by remember { mutableStateOf(GestureNavigationService.isGestureNavigation(context)) }
+    var pillHidden by remember { mutableStateOf(GestureNavigationService.isGesturePillHidden(context)) }
+    var canHidePill by remember { mutableStateOf(GestureNavigationService.canHideGesturePill(context)) }
     DisposableEffect(lifecycle, context) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -39,6 +57,8 @@ internal fun GestureNavigationSettingsScreen(onBack: () -> Unit) {
                 serviceEnabled = GestureNavigationService.isEnabled(context)
                 usageAccess = GestureNavigationService.hasUsageAccess(context)
                 gestureNavigationActive = GestureNavigationService.isGestureNavigation(context)
+                pillHidden = GestureNavigationService.isGesturePillHidden(context)
+                canHidePill = GestureNavigationService.canHideGesturePill(context)
             }
         }
         lifecycle.addObserver(observer)
@@ -50,8 +70,12 @@ internal fun GestureNavigationSettingsScreen(onBack: () -> Unit) {
     }
     fun update(transform: (GestureNavigationSettings) -> GestureNavigationSettings) {
         val next = transform(settings)
-        settings = next
-        GestureNavigationStore.save(context, next)
+        val guarded = next.copy(
+            enabled = if (settings.enabled) next.enabled else next.enabled && serviceEnabled,
+            appSwitching = if (settings.appSwitching) next.appSwitching else next.appSwitching && usageAccess,
+        )
+        settings = guarded
+        GestureNavigationStore.save(context, guarded)
     }
     SettingsScaffold(stringResource(R.string.gesture_navigation_title), "gesture_navigation", onBack) { padding ->
         SettingsList(padding) {
@@ -60,6 +84,7 @@ internal fun GestureNavigationSettingsScreen(onBack: () -> Unit) {
                     stringResource(R.string.gesture_navigation_enable),
                     settings.enabled,
                     "gesture_navigation_enabled",
+                    enabled = serviceEnabled || settings.enabled,
                 ) { enabled -> update { it.copy(enabled = enabled) } }
             }
             item { SettingsHeading(stringResource(R.string.gesture_navigation_setup)) }
@@ -105,6 +130,7 @@ internal fun GestureNavigationSettingsScreen(onBack: () -> Unit) {
                     stringResource(R.string.gesture_navigation_app_switch),
                     stringResource(R.string.gesture_navigation_app_switch_summary),
                     settings.appSwitching, 2, 4, "gesture_navigation_app_switch",
+                    enabled = usageAccess || settings.appSwitching,
                 ) { enabled -> update { it.copy(appSwitching = enabled) } }
             }
             item {
@@ -114,7 +140,7 @@ internal fun GestureNavigationSettingsScreen(onBack: () -> Unit) {
                     settings.haptics, 3, 4, "gesture_navigation_haptics",
                 ) { enabled -> update { it.copy(haptics = enabled) } }
             }
-            if (settings.appSwitching && !usageAccess) {
+            if (!usageAccess) {
                 item {
                     SettingsActionItem(
                         stringResource(R.string.gesture_navigation_usage_access),
@@ -122,6 +148,22 @@ internal fun GestureNavigationSettingsScreen(onBack: () -> Unit) {
                         0, 1, "gesture_navigation_usage_access",
                         leading = { LauncherIcon(LauncherSymbol.Search) },
                     ) { GestureNavigationService.openUsageAccessSettings(context) }
+                }
+            }
+            item {
+                SettingsToggleItem(
+                    stringResource(R.string.gesture_navigation_hide_pill),
+                    stringResource(
+                        if (canHidePill) R.string.gesture_navigation_hide_pill_summary
+                        else R.string.gesture_navigation_hide_pill_requires_access,
+                        context.packageName,
+                    ),
+                    pillHidden, 0, 1, "gesture_navigation_hide_pill",
+                    enabled = canHidePill,
+                ) { hidden ->
+                    if (GestureNavigationService.setGesturePillHidden(context, hidden)) {
+                        pillHidden = hidden
+                    }
                 }
             }
             item { Spacer(Modifier.height(24.dp)) }

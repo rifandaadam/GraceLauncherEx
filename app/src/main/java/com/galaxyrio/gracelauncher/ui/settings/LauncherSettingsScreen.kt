@@ -240,6 +240,7 @@ fun LauncherSettingsScreen(
                         if (isCurrent()) navController.navigate("CategoryEditor/${Uri.encode(id)}") { launchSingleTop = true }
                     })
                     SettingsPage.CategoryEditor -> AppCategoryEditorSettings(entry.arguments?.getString("categoryId"), uiState, actions, back)
+                    SettingsPage.DeviceSpecific -> DeviceSpecificSettingsScreen(back, navigate)
                     SettingsPage.GestureNavigation -> GestureNavigationSettingsScreen(back)
                     SettingsPage.DigitalWellbeing -> DigitalWellbeingSettingsScreen(uiState, actions, back)
                     SettingsPage.TabletsFoldables -> TabletsFoldablesSettings(uiState, actions, back, navigate)

@@ -20,7 +20,7 @@ internal enum class SettingsPage {
     WidgetStacks, HiddenApps, Profiles, PrivateSpace, PrivateSpaceEditor, WorkProfile, WorkProfileEditor,
 
     Themes, Wallpaper, WallpaperDesigner, IconsFonts, IconPacks, IconDesigner, IconDesignerApp,
-    Fonts, FontColors, FontShadow, Gestures, GestureNavigation, DigitalWellbeing,
+    Fonts, FontColors, FontShadow, Gestures, GestureNavigation, DeviceSpecific, DigitalWellbeing,
     Advanced, LabGraceButton, LabGesture, LabPopup, LabAccessibility, LabDismiss,
     Backup, Language, About, Changelog, Licenses, AppLicense,
 }
@@ -63,7 +63,7 @@ internal fun settingsDirectory(showLanguage: Boolean): List<SettingsSection> = l
         SettingsEntry(SettingsPage.Themes, R.string.settings_theme_wallpaper, LauncherSymbol.Palette),
         SettingsEntry(SettingsPage.IconsFonts, R.string.settings_icons_fonts, LauncherSymbol.DesignServices),
         SettingsEntry(SettingsPage.Gestures, R.string.settings_gestures_haptics, LauncherSymbol.Gesture),
-        SettingsEntry(SettingsPage.GestureNavigation, R.string.settings_gesture_navigation, LauncherSymbol.Gesture, R.string.settings_gesture_navigation_summary),
+        SettingsEntry(SettingsPage.DeviceSpecific, R.string.settings_device_specific, LauncherSymbol.Gesture, R.string.settings_device_specific_summary),
         SettingsEntry(SettingsPage.DigitalWellbeing, R.string.digital_wellbeing, LauncherSymbol.Hourglass),
     )),
     SettingsSection(R.string.settings_misc, buildList {
