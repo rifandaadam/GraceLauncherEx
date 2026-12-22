@@ -74,10 +74,20 @@ swipes into system actions. No root, no LSPosed, no `SYSTEM_ALERT_WINDOW`.
 ### Water-drop animation
 
 `GestureFeedbackView` (inside `GestureNavigationService.kt`) draws gestures with the
-water language from `docs/gesturesample/`: blue water `#1769AA`, cubic tongue,
-detaching drop and 4 vapour circles. The frame loop is driven by
+water language from `docs/gesturesample/`: water colour from the launcher accent
+colour, cubic tongue, detaching drop and 4 vapour circles. The frame loop is driven by
 `SystemClock.uptimeMillis()` + `postOnAnimation` (no per-gesture `ValueAnimator`),
 all `Paint`/`Path` preallocated, nothing drawn while idle.
+
+Water colour follows **Settings -> Theme & Wallpaper -> Accent color**. The service
+observes `launcher_settings` (Room) on a coroutine scope and resolves the seed with
+`launcherThemeSeed(resources, useDynamicColors, themeColor)` — the same seed the UI
+theme uses — then applies it to `waterPaint` (alpha forced to 255) for the wave,
+tongue, drop and vapour. When Dynamic colors is on the system accent (`system_accent1_500`)
+is used; otherwise the picked accent colour. Changes apply live while the service runs,
+and the fallback before the first DB emission / on error is the launcher default accent
+`#6750A4`.
+The back chevron stays white; HyperOS's black wave colour is not used.
 
 Reference space is 300 x 600 units, mapped to the screen at a fixed pixel scale
 `s = min(width, height) / 300` (same raw-pixel measurement as the back gesture, so
@@ -117,8 +127,8 @@ are deliberately not drawn.
   5.6 px) fades in over 100 ms (`DecelerateInterpolator(1.5f)`) once the inward
   offset passes 180 px, fades out over 50 ms below that, and disappears on
   release. On finger lift/cancel the wave retracts from its current width to 0
-  over 100 ms (`DecelerateInterpolator`). Colour stays Grace water blue
-  `#1769AA` (HyperOS uses black at 80% alpha).
+  over 100 ms (`DecelerateInterpolator`). Colour follows the accent colour setting
+  (HyperOS uses black at 80% alpha).
 - **App switch**: no animation at all — the feedback view hides immediately.
 - **Cost**: one `Path` fill per frame plus up to 4 circles for vapour; no bitmap,
   blur, gradient or shadow; the frame loop stops itself when no animation is active.

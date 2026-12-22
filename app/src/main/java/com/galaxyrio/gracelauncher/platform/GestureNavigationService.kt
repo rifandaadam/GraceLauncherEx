@@ -37,6 +37,15 @@ import android.view.animation.DecelerateInterpolator
 import android.view.animation.PathInterpolator
 import com.galaxyrio.gracelauncher.data.GestureNavigationSettings
 import com.galaxyrio.gracelauncher.data.GestureNavigationStore
+import com.galaxyrio.gracelauncher.data.LauncherDatabase
+import com.galaxyrio.gracelauncher.data.launcherThemeSeed
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
 import java.util.concurrent.Executors
 import kotlin.math.abs
 import kotlin.math.pow
@@ -140,6 +149,7 @@ private class GestureNavigationController(private val service: AccessibilityServ
     private val handler = Handler(Looper.getMainLooper())
     private val windowManager = service.getSystemService(WindowManager::class.java)
     private val switchExecutor = Executors.newSingleThreadExecutor()
+    private val settingsScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val overlayViews = ArrayList<View>()
     private val navModeObserver = object : ContentObserver(handler) {
         override fun onChange(selfChange: Boolean) {
@@ -205,6 +215,7 @@ private class GestureNavigationController(private val service: AccessibilityServ
     private var rightStrip: View? = null
     private var watcher: View? = null
     private var feedback: GestureFeedbackView? = null
+    private var accentColor = 0xFF6750A4.toInt()
 
     init {
         prefsListener = GestureNavigationStore.registerListener(service) {
@@ -222,6 +233,7 @@ private class GestureNavigationController(private val service: AccessibilityServ
     fun start() {
         active = true
         settings = GestureNavigationStore.load(service)
+        observeAccentColor()
         GestureDiag.log(service, "start enabled=${settings.enabled} back=${settings.backEdges} bottom=${settings.bottomEdge}")
         service.contentResolver.registerContentObserver(
             Settings.Secure.getUriFor("navigation_mode"), false, navModeObserver,
@@ -250,8 +262,29 @@ private class GestureNavigationController(private val service: AccessibilityServ
         if (receiverRegistered) runCatching { service.unregisterReceiver(lifecycleReceiver) }
         receiverRegistered = false
         GestureNavigationStore.unregisterListener(service, prefsListener)
+        settingsScope.cancel()
         removeOverlays()
         switchExecutor.shutdownNow()
+    }
+
+    private fun observeAccentColor() {
+        settingsScope.launch {
+            try {
+                LauncherDatabase.getInstance(service).settingsDao().observeSettings().collect { entity ->
+                    val seed = launcherThemeSeed(
+                        service.resources,
+                        entity?.useDynamicColors ?: true,
+                        entity?.themeColor ?: accentColor,
+                    )
+                    accentColor = seed
+                    feedback?.setAccentColor(seed)
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                GestureDiag.log(service, "accent color observe failed", error)
+            }
+        }
     }
 
     fun refresh() {
@@ -281,7 +314,7 @@ private class GestureNavigationController(private val service: AccessibilityServ
             sideTop = statusBar
             GestureDiag.log(service, "rebuild screen=${screenWidth}x$screenHeight nav=$navHeight mode=${if (gestureMode) 2 else Settings.Secure.getString(service.contentResolver, "navigation_mode")}")
             if (settings.backEdges || settings.bottomEdge) {
-                val feedbackView = GestureFeedbackView(service)
+                val feedbackView = GestureFeedbackView(service, accentColor)
                 feedback = feedbackView
                 addOverlay(feedbackView, 0, 0, screenWidth, screenHeight, touchable = false)
             }
@@ -738,7 +771,7 @@ private class GestureNavigationController(private val service: AccessibilityServ
     }
 }
 
-private class GestureFeedbackView(context: Context) : View(context) {
+private class GestureFeedbackView(context: Context, accentColor: Int) : View(context) {
     companion object {
         const val FINISH_CANCEL = 0
         const val FINISH_HOME = 1
@@ -781,7 +814,14 @@ private class GestureFeedbackView(context: Context) : View(context) {
 
     private val waterPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = 0xFF1769AA.toInt()
+        color = 0xFF000000.toInt() or (accentColor and 0x00FFFFFF)
+    }
+
+    fun setAccentColor(argb: Int) {
+        val color = 0xFF000000.toInt() or (argb and 0x00FFFFFF)
+        if (waterPaint.color == color) return
+        waterPaint.color = color
+        if (visibility == VISIBLE) invalidate()
     }
     private val backArrowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
