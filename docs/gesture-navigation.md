@@ -100,9 +100,11 @@ are deliberately not drawn.
   and fade out over 364 ms.
 - **Quick swipe home** (`gesture_home_v2.xml`): the drop (`tetes`, radius 11) lifts
   first `0 -> -36` over 196 ms (`decelerate_quad`), then falls to `+64` over 364 ms
-  (`accelerate_quad`), no vapour. After the drop detaches (home and recents), the
-  tongue's neck narrows to 82% and its top becomes a smooth dome instead of the
-  flat/cusp top, keeping a sticky meniscus look while it retracts over 224 ms.
+  (`accelerate_quad`), no vapour. The tongue outline is one continuous curve: a
+  `morph` value (0 before detach, `smoothstep(neckFall)` after) blends the crest
+  height, neck half-width `11 -> 0`, shoulder drop `0.70h -> 0` and the top cap
+  `0.348h -> 4/3*w`, so the connected tongue flows into the smooth no-neck hump
+  without any shape switch. The neck falls faster than the body (130 ms vs 224 ms).
   Cancel suppresses the drop and only retracts the tongue (shape unchanged).
 - **Back (left/right edge)**: mirrors the stock HyperOS 3 back gesture from
   `com.miui.home.recents.GestureBackArrowView` + `BackGestureUtils.convertOffset` +

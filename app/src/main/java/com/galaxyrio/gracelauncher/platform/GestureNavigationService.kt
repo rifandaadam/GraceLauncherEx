@@ -748,7 +748,9 @@ private class GestureFeedbackView(context: Context) : View(context) {
         private const val TONGUE_MAX_H = 42f
         private const val TONGUE_NECK_HALF = 11f
         private const val TONGUE_DETACH_NARROW = 0.82f
+        private const val ARCH_FLAT = 30f
         private const val TONGUE_RETRACT_MS = 224L
+        private const val TONGUE_NECK_FALL_MS = 130L
         private const val DROP_RADIUS = 11f
         private const val DROP_RISE_UNITS = 70f
         private const val DROP_RISE_MS = 336L
@@ -1057,15 +1059,22 @@ private class GestureFeedbackView(context: Context) : View(context) {
             val finishing = bottomFinishStart >= 0
             val elapsed = if (finishing) now - bottomFinishStart else 0L
             val startH = if (finishing) bottomStartH else tongueHeight(bottomProgress)
-            val tongueH = if (finishing) {
-                val f = (elapsed.toFloat() / TONGUE_RETRACT_MS).coerceIn(0f, 1f)
-                startH * (1f - fosi(f))
-            } else {
-                startH
-            }
             val detached = finishing && bottomFinishKind != FINISH_CANCEL &&
                 bottomFinishKind != FINISH_SWITCH
-            drawTongue(canvas, tongueH, detached)
+            val bodyF = if (finishing) {
+                (elapsed.toFloat() / TONGUE_RETRACT_MS).coerceIn(0f, 1f)
+            } else {
+                0f
+            }
+            val neckF = if (detached) {
+                (elapsed.toFloat() / TONGUE_NECK_FALL_MS).coerceIn(0f, 1f)
+            } else {
+                0f
+            }
+            val bodyH = startH * (1f - fosi(bodyF))
+            val neckH = if (detached) startH * (1f - fosi(neckF)) else bodyH
+            val morph = if (detached) smoothstep(neckF) else 0f
+            drawTongue(canvas, bodyH, neckH, morph)
             when {
                 finishing && bottomFinishKind == FINISH_RECENTS -> drawDropAndSteam(canvas, startH, elapsed)
                 finishing && bottomFinishKind == FINISH_HOME -> drawDropFall(canvas, startH, elapsed)
@@ -1074,29 +1083,36 @@ private class GestureFeedbackView(context: Context) : View(context) {
         canvas.restore()
     }
 
-    private fun drawTongue(canvas: Canvas, height: Float, detached: Boolean) {
-        if (height <= 0.05f) return
-        val top = 600f - height
-        val shoulderY = 600f - 0.30f * height
-        val baseCtrlY = 600f - 0.05f * height
-        // Connected: top has the reference's concave cusp (top - 0.348h).
-        // After the drop detaches the neck narrows slightly and the top becomes a
-        // smooth dome, keeping a sticky meniscus look while the tongue retracts.
-        val neckHalf = TONGUE_NECK_HALF * if (detached) TONGUE_DETACH_NARROW else 1f
-        val topL = 150f - neckHalf
-        val topR = 150f + neckHalf
+    private fun smoothstep(x: Float): Float {
+        val c = x.coerceIn(0f, 1f)
+        return c * c * (3f - 2f * c)
+    }
+
+    private fun drawTongue(canvas: Canvas, bodyH: Float, neckH: Float, morph: Float) {
+        if (bodyH <= 0.05f) return
+        // One continuous outline for connected and detached states. `morph` runs
+        // 0 -> 1 only after the drop detaches, blending the crest height, the neck
+        // width and the control points so nothing pops at the detach instant:
+        //   q=0: connected tongue (w = 11, cap = 0.348*h, vertical neck shoulder)
+        //   q=1: smooth hump (w = 0, horizontal apex tangent at the body height)
+        val q = morph.coerceIn(0f, 1f)
+        val topH = bodyH * q + neckH * (1f - q)
+        if (topH <= 0.05f) return
+        val top = 600f - topH
+        val w = TONGUE_NECK_HALF * (1f - q)
+        val shoulderDrop = 0.70f * bodyH * (1f - q)
+        val c2y = top + shoulderDrop
+        val c2Shift = ARCH_FLAT * q
+        val c1y = 600f - 0.05f * bodyH
+        val capH = 0.348f * topH * (1f - q) + 1.333f * w * q
+        val jl = 150f - w
+        val jr = 150f + w
         path.reset()
         path.moveTo(40f, 610f)
         path.lineTo(40f, 600f)
-        path.cubicTo(111.5f, baseCtrlY, topL, shoulderY, topL, top)
-        if (detached) {
-            val dome = 0.28f * height
-            path.cubicTo(topL, top - dome, topR, top - dome, topR, top)
-        } else {
-            val topCtrlY = top - 0.348f * height
-            path.cubicTo(topL, topCtrlY, topR, topCtrlY, topR, top)
-        }
-        path.cubicTo(topR, shoulderY, 188.5f, baseCtrlY, 260f, 600f)
+        path.cubicTo(111.5f, c1y, jl - c2Shift, c2y, jl, top)
+        path.cubicTo(jl, top - capH, jr, top - capH, jr, top)
+        path.cubicTo(jr + c2Shift, c2y, 188.5f, c1y, 260f, 600f)
         path.lineTo(260f, 610f)
         path.close()
         canvas.drawPath(path, waterPaint)
