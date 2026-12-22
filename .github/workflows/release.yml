@@ -1,0 +1,110 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      ex_version:
+        description: Grace Launcher Ex version
+        required: true
+        default: "1"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
+        run: sdkmanager --install "platforms;android-37" "build-tools;36.1.0"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Determine version
+        id: version
+        run: |
+          upstream=$(sed -n 's/^[[:space:]]*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts | head -n 1)
+          if [ -z "$upstream" ]; then
+            echo "Unable to read versionName from app/build.gradle.kts" >&2
+            exit 1
+          fi
+          ex="${{ github.event.inputs.ex_version }}"
+          version="${upstream}-${ex}"
+          echo "upstream=$upstream" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=GraceLauncherEx_v${version}" >> "$GITHUB_OUTPUT"
+
+      - name: Extract changelog
+        run: |
+          awk 'BEGIN { count = 0 } /^## / { count++ } count == 1 { print }' CHANGELOG.md > release-notes.md
+          if [ ! -s release-notes.md ]; then
+            echo "No changelog section found" >&2
+            exit 1
+          fi
+          cat release-notes.md
+
+      - name: Build release APK
+        run: ./gradlew --no-daemon :app:assembleRelease
+
+      - name: Sign and rename APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          version="${{ steps.version.outputs.version }}"
+          apk=$(find app/build/outputs/apk/release -name '*.apk' | head -n 1)
+          if [ -z "$apk" ]; then
+            echo "Release APK not found" >&2
+            exit 1
+          fi
+
+          if [ -n "${KEYSTORE_BASE64:-}" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > release.keystore
+            ks_pass="${KEYSTORE_PASSWORD}"
+            key_alias="${KEY_ALIAS}"
+            key_pass="${KEY_PASSWORD}"
+          else
+            keytool -genkeypair -v \
+              -keystore release.keystore \
+              -storepass android -alias androiddebugkey -keypass android \
+              -dname "CN=Android Debug,O=Android,C=US" \
+              -keyalg RSA -keysize 2048 -validity 10000
+            ks_pass=android
+            key_alias=androiddebugkey
+            key_pass=android
+          fi
+
+          build_tools=$(ls -d "$ANDROID_HOME"/build-tools/36.1.0)
+          "$build_tools/zipalign" -f -p 4 "$apk" aligned.apk
+          "$build_tools/apksigner" sign \
+            --ks release.keystore \
+            --ks-key-alias "$key_alias" \
+            --ks-pass "pass:$ks_pass" \
+            --key-pass "pass:$key_pass" \
+            --out "GraceLauncherEx_v${version}.apk" \
+            aligned.apk
+          "$build_tools/apksigner" verify --print-certs "GraceLauncherEx_v${version}.apk"
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version="${{ steps.version.outputs.version }}"
+          tag="${{ steps.version.outputs.tag }}"
+          gh release create "$tag" "GraceLauncherEx_v${version}.apk" \
+            --title "GraceLauncherEx v${version}" \
+            --notes-file release-notes.md

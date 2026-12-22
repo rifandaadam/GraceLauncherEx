@@ -1,5 +1,20 @@
 # Changelog
 
+## GraceLauncherEx 1.4.0-1
+
+Grace Launcher Ex release based on Grace Launcher 1.4.0.
+
+### Gesture navigation
+
+- Added non-root system-wide gesture navigation for HyperOS: swipe from the screen edges for back, swipe up for home, swipe up and hold for recent apps, and swipe along the bottom to switch apps.
+- Added HyperOS 3 style water feedback animations for the back wave with chevron, home and recents tongues, drops and vapour, plus a torn dynamic home drop.
+- Gesture animation colors now follow Settings → Theme & Wallpaper → Accent color, including dynamic colors.
+- Moved gesture navigation settings under Device Specific → Hyper OS 3 Gesture Navigation.
+- Guarded Enable gesture navigation behind the accessibility service and Switch apps along the bottom edge behind Usage Access.
+- Added a Hide gesture pill toggle using `hide_gesture_line` (requires `WRITE_SECURE_SETTINGS`, grantable via ADB).
+- Gestures stay active while the keyboard is open and keep typing in edge and bottom strip areas usable.
+- Keeps gesture overlays ready across screen, configuration, and navigation mode changes.
+
 ## 1.4.0
 
 ### Gesture navigation
