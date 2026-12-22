@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Grace Launcher Debug</string>
+    <string name="gesture_navigation_service_label">Grace gesture navigation (debug)</string>
+    <string name="grace_settings">Grace settings (debug)</string>
+</resources>

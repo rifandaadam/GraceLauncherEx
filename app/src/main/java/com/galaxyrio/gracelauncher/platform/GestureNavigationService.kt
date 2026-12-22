@@ -48,16 +48,18 @@ class GestureNavigationService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        GestureDiag.log(applicationContext, "service connected")
         runCatching {
             serviceInfo = serviceInfo.apply { eventTypes = 0 }
             val next = GestureNavigationController(this)
             controller = next
             next.start()
-        }.onFailure { Log.w(TAG, "gesture service start failed", it) }
+        }.onFailure { GestureDiag.log(applicationContext, "service start failed", it) }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        GestureDiag.log(applicationContext, "configuration changed rotation=${newConfig.orientation}")
         controller?.refresh()
     }
 
@@ -66,12 +68,14 @@ class GestureNavigationService : AccessibilityService() {
     override fun onInterrupt() = Unit
 
     override fun onUnbind(intent: Intent?): Boolean {
+        GestureDiag.log(applicationContext, "service unbind")
         runCatching { controller?.stop() }
         controller = null
         return super.onUnbind(intent)
     }
 
     override fun onDestroy() {
+        GestureDiag.log(applicationContext, "service destroy")
         runCatching { controller?.stop() }
         controller = null
         super.onDestroy()
@@ -146,15 +150,20 @@ private class GestureNavigationController(private val service: AccessibilityServ
     private val lifecycleReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
-                Intent.ACTION_CONFIGURATION_CHANGED, Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT ->
+                Intent.ACTION_CONFIGURATION_CHANGED, Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> {
+                    GestureDiag.log(service, "broadcast ${intent.action}")
                     scheduleRebuild()
+                }
             }
         }
     }
     private val attachListener = object : View.OnAttachStateChangeListener {
         override fun onViewAttachedToWindow(v: View) = Unit
         override fun onViewDetachedFromWindow(v: View) {
-            if (active && !removingOverlays && v in overlayViews) scheduleRebuild()
+            if (active && !removingOverlays && v in overlayViews) {
+                GestureDiag.log(service, "overlay detached unexpectedly")
+                scheduleRebuild()
+            }
         }
     }
     private val imeCheckRunnable: Runnable = object : Runnable {
@@ -203,7 +212,7 @@ private class GestureNavigationController(private val service: AccessibilityServ
                     settings = GestureNavigationStore.load(service)
                     if (active) rebuild()
                 } catch (error: Throwable) {
-                    Log.w(TAG, "prefs update failed", error)
+                    GestureDiag.log(service, "prefs update failed", error)
                 }
             }
         }
@@ -212,6 +221,7 @@ private class GestureNavigationController(private val service: AccessibilityServ
     fun start() {
         active = true
         settings = GestureNavigationStore.load(service)
+        GestureDiag.log(service, "start enabled=${settings.enabled} back=${settings.backEdges} bottom=${settings.bottomEdge}")
         service.contentResolver.registerContentObserver(
             Settings.Secure.getUriFor("navigation_mode"), false, navModeObserver,
         )
@@ -232,6 +242,7 @@ private class GestureNavigationController(private val service: AccessibilityServ
     }
 
     fun stop() {
+        GestureDiag.log(service, "stop")
         active = false
         handler.removeCallbacksAndMessages(null)
         service.contentResolver.unregisterContentObserver(navModeObserver)
@@ -254,7 +265,10 @@ private class GestureNavigationController(private val service: AccessibilityServ
     private fun rebuild() {
         try {
             removeOverlays()
-            if (!settings.enabled) return
+            if (!settings.enabled) {
+                GestureDiag.log(service, "rebuild skipped: disabled")
+                return
+            }
             val size = screenSize()
             val screenWidth = size.x
             val screenHeight = size.y
@@ -264,6 +278,7 @@ private class GestureNavigationController(private val service: AccessibilityServ
             val bottomHeight = dp(20)
             val statusBar = resourceDimension("status_bar_height")
             sideTop = statusBar
+            GestureDiag.log(service, "rebuild screen=${screenWidth}x$screenHeight nav=$navHeight mode=${if (gestureMode) 2 else Settings.Secure.getString(service.contentResolver, "navigation_mode")}")
             if (settings.backEdges || settings.bottomEdge) {
                 val feedbackView = GestureFeedbackView(service)
                 feedback = feedbackView
@@ -293,8 +308,9 @@ private class GestureNavigationController(private val service: AccessibilityServ
                 bottomListener = listener
                 addOverlay(strip, 0, top, screenWidth, bottomHeight)
             }
+            GestureDiag.log(service, "rebuild overlays=${overlayViews.size}")
         } catch (error: Throwable) {
-            Log.w(TAG, "rebuild failed", error)
+            GestureDiag.log(service, "rebuild failed", error)
         }
     }
 
@@ -355,9 +371,11 @@ private class GestureNavigationController(private val service: AccessibilityServ
                 layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
             }
         }
-        if (runCatching { windowManager.addView(view, params) }.isSuccess) {
+        runCatching { windowManager.addView(view, params) }.onSuccess {
             overlayViews.add(view)
             view.addOnAttachStateChangeListener(attachListener)
+        }.onFailure {
+            GestureDiag.log(service, "addOverlay failed ${width}x$height at $x,$y", it)
         }
     }
 
@@ -454,6 +472,7 @@ private class GestureNavigationController(private val service: AccessibilityServ
     private fun replayTap(x: Float, y: Float) {
         if (replayingTap) return
         replayingTap = true
+        GestureDiag.log(service, "replayTap $x,$y")
         setStripsTouchable(false)
         val path = Path().apply {
             moveTo(x, y)
@@ -473,15 +492,21 @@ private class GestureNavigationController(private val service: AccessibilityServ
         }
         val callback = object : AccessibilityService.GestureResultCallback() {
             override fun onCompleted(gestureDescription: GestureDescription) = finish()
-            override fun onCancelled(gestureDescription: GestureDescription) = finish()
+            override fun onCancelled(gestureDescription: GestureDescription) {
+                GestureDiag.log(service, "replayTap cancelled $x,$y")
+                finish()
+            }
         }
         val dispatched = runCatching {
             service.dispatchGesture(gesture, callback, handler)
         }.getOrElse {
-            Log.w(TAG, "tap replay failed", it)
+            GestureDiag.log(service, "tap replay failed", it)
             false
         }
-        if (!dispatched) finish() else handler.postDelayed({ finish() }, 160L)
+        if (!dispatched) {
+            GestureDiag.log(service, "tap replay not dispatched")
+            finish()
+        } else handler.postDelayed({ finish() }, 160L)
     }
 
     private fun screenSize(): Point {
@@ -519,16 +544,21 @@ private class GestureNavigationController(private val service: AccessibilityServ
 
     private fun perform(action: Int): Boolean {
         val result = runCatching { service.performGlobalAction(action) }.getOrDefault(false)
+        GestureDiag.log(service, "performGlobalAction $action -> $result")
         if (settings.backEdges) scheduleImeChecks()
         return result
     }
 
     private fun switchToPreviousApp() {
-        if (!GestureNavigationService.hasUsageAccess(service)) return
+        if (!GestureNavigationService.hasUsageAccess(service)) {
+            GestureDiag.log(service, "app switch skipped: no usage access")
+            return
+        }
         switchExecutor.execute {
             val intent = GestureAppSwitcher.previousLaunchIntent(service) ?: return@execute
             handler.post {
                 if (active) runCatching { service.startActivity(intent) }
+                    .onFailure { GestureDiag.log(service, "app switch start failed", it) }
             }
         }
     }
@@ -583,7 +613,7 @@ private class GestureNavigationController(private val service: AccessibilityServ
                     }
                 }
             } catch (error: Throwable) {
-                Log.w(TAG, "edge touch failed", error)
+                GestureDiag.log(service, "edge touch failed", error)
                 return true
             }
             return false
@@ -609,7 +639,7 @@ private class GestureNavigationController(private val service: AccessibilityServ
                 feedback?.finishBottom(GestureFeedbackView.FINISH_RECENTS)
                 perform(AccessibilityService.GLOBAL_ACTION_RECENTS)
             } catch (error: Throwable) {
-                Log.w(TAG, "recents trigger failed", error)
+                GestureDiag.log(service, "recents trigger failed", error)
             }
         }
 
@@ -648,7 +678,7 @@ private class GestureNavigationController(private val service: AccessibilityServ
                             return true
                         }
                         if (up >= dp(48)) {
-                            if (!holding || abs(up - holdAnchor) > dp(12)) {
+                            if (!holding || abs(up - holdAnchor) > dp(20)) {
                                 holding = true
                                 holdAnchor = up
                                 touchHandler.removeCallbacks(recentsRunnable)
@@ -695,7 +725,7 @@ private class GestureNavigationController(private val service: AccessibilityServ
                     }
                 }
             } catch (error: Throwable) {
-                Log.w(TAG, "bottom touch failed", error)
+                GestureDiag.log(service, "bottom touch failed", error)
                 return true
             }
             return false
@@ -703,7 +733,7 @@ private class GestureNavigationController(private val service: AccessibilityServ
     }
 
     private companion object {
-        const val RECENTS_HOLD_MS = 150L
+        const val RECENTS_HOLD_MS = 80L
         const val REBUILD_DEBOUNCE_MS = 80L
         const val IME_WATCH_MS = 160L
     }
@@ -736,8 +766,19 @@ private class GestureFeedbackView(context: Context) : View(context) {
         strokeWidth = dp(2.4f)
         color = Color.argb(255, 28, 28, 28)
     }
+    private val ripplePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = dp(1.4f)
+        color = Color.argb(160, 244, 244, 244)
+    }
+    private val highlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.argb(150, 255, 255, 255)
+    }
     private val path = Path()
     private val rect = RectF()
+    private val rippleRect = RectF()
+    private val bodyPath = Path()
 
     private var animator: ValueAnimator? = null
     private var alphaFactor = 1f
@@ -753,6 +794,10 @@ private class GestureFeedbackView(context: Context) : View(context) {
     private var bottomProgress = 0f
     private var bottomDx = 0f
     private var bottomHolding = false
+    private var bottomFinishing = false
+    private var bottomFinishKind = FINISH_CANCEL
+    private var bottomFinishDir = 1f
+    private var bottomAnimT = 0f
 
     init {
         setBackgroundColor(Color.TRANSPARENT)
@@ -826,6 +871,8 @@ private class GestureFeedbackView(context: Context) : View(context) {
     fun showBottom(progress: Float, dx: Float, holding: Boolean) {
         cancelAnimator()
         bottomActive = true
+        bottomFinishing = false
+        bottomAnimT = 0f
         bottomProgress = progress.coerceIn(0f, 1f)
         bottomDx = dx
         bottomHolding = holding
@@ -838,19 +885,43 @@ private class GestureFeedbackView(context: Context) : View(context) {
 
     fun finishBottom(kind: Int, direction: Float = 0f) {
         if (!bottomActive) return
-        val endScale = when (kind) {
-            FINISH_RECENTS -> 1.35f
-            FINISH_SWITCH -> 1.15f
-            FINISH_CANCEL -> 0.85f
-            else -> 0.9f
+        cancelAnimator()
+        bottomFinishing = true
+        bottomFinishKind = kind
+        bottomFinishDir = if (direction >= 0f) 1f else -1f
+        bottomAnimT = 0f
+        val duration = when (kind) {
+            FINISH_RECENTS -> 190L
+            FINISH_SWITCH -> 150L
+            FINISH_CANCEL -> 120L
+            else -> 150L
         }
-        val shift = when (kind) {
-            FINISH_SWITCH -> if (direction >= 0f) dp(46f) else -dp(46f)
-            else -> 0f
+        val anim = ValueAnimator.ofFloat(0f, 1f).apply {
+            this.duration = duration
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { animation ->
+                bottomAnimT = animation.animatedValue as Float
+                invalidate()
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationCancel(animation: Animator) {
+                    animator = null
+                }
+
+                override fun onAnimationEnd(animation: Animator) {
+                    if (animator !== animation) return
+                    animator = null
+                    bottomActive = false
+                    bottomFinishing = false
+                    bottomAnimT = 0f
+                    bottomHolding = false
+                    if (!backActive) visibility = INVISIBLE
+                    invalidate()
+                }
+            })
         }
-        animateOut(if (kind == FINISH_RECENTS) 190L else 140L, endScale, shift) {
-            bottomActive = false
-        }
+        animator = anim
+        anim.start()
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -892,16 +963,108 @@ private class GestureFeedbackView(context: Context) : View(context) {
     }
 
     private fun drawBottom(canvas: Canvas, w: Float, h: Float) {
-        fillPaint.alpha = ((if (bottomHolding) 235 else 200) * alphaFactor).toInt().coerceIn(0, 255)
-        outlinePaint.alpha = (48 * alphaFactor).toInt().coerceIn(0, 255)
-        val pillWidth = dp(if (bottomHolding) 72f else 52f) * scale
-        val pillHeight = dp(6f) * scale
-        val cx = w / 2f + bottomDx * 0.18f + shiftX
-        val cy = h - dp(26f) - bottomProgress * dp(18f)
-        rect.set(cx - pillWidth / 2f, cy - pillHeight / 2f, cx + pillWidth / 2f, cy + pillHeight / 2f)
-        val radius = pillHeight / 2f
-        canvas.drawRoundRect(rect, radius, radius, fillPaint)
-        canvas.drawRoundRect(rect, radius, radius, outlinePaint)
+        val cx = (w / 2f + bottomDx * 0.18f).coerceIn(dp(40f), (w - dp(40f)).coerceAtLeast(dp(40f)))
+        val surfaceY = h - dp(4f)
+        val progress = bottomProgress
+        var dropScale = 1f
+        var neckScale = 1f
+        var extraLift = 0f
+        var alpha = 1f
+        var rippleT = -1f
+        var rippleShift = 0f
+        var rippleAlpha = 0f
+
+        if (bottomFinishing) {
+            val t = bottomAnimT.coerceIn(0f, 1f)
+            when (bottomFinishKind) {
+                FINISH_RECENTS -> {
+                    extraLift = dp(42f) * t
+                    dropScale = 1f + 0.24f * t
+                    neckScale = (1f - t / 0.22f).coerceAtLeast(0f)
+                    alpha = 1f - t
+                    rippleT = t
+                    rippleAlpha = (1f - t) * 0.85f
+                }
+                FINISH_SWITCH -> {
+                    dropScale = (1f - t * 2.2f).coerceAtLeast(0f)
+                    neckScale = (1f - t * 2.2f).coerceAtLeast(0f)
+                    alpha = (1f - t * 1.5f).coerceAtLeast(0f)
+                    rippleT = t
+                    rippleShift = bottomFinishDir * dp(44f) * t
+                    rippleAlpha = (1f - t) * 0.8f
+                }
+                FINISH_CANCEL -> {
+                    dropScale = (1f - t).coerceAtLeast(0f)
+                    neckScale = (1f - t).coerceAtLeast(0f)
+                    alpha = 1f - t
+                }
+                else -> {
+                    dropScale = (1f - t).coerceAtLeast(0f)
+                    neckScale = (1f - t * 1.3f).coerceAtLeast(0f)
+                    alpha = 1f - t * 0.9f
+                    rippleT = t
+                    rippleAlpha = (1f - t) * 0.6f
+                }
+            }
+        }
+        alpha *= alphaFactor
+        if (alpha <= 0f) return
+
+        val puddleRx = dp(24f) * (0.6f + 0.4f * progress)
+        val puddleRy = dp(5f) * (0.75f + 0.25f * progress)
+        val dropR = dp(10.5f) * (0.5f + 0.5f * progress) * dropScale
+        val lift = dp(4f) + progress * dp(46f) + extraLift
+        val wobble = kotlin.math.sin(progress * 7.5f + bottomDx * 0.05f) * dp(1.4f) * progress
+        val dropCx = cx + wobble
+        val dropCy = surfaceY - lift
+        val neckHalfTop = (dropR * 0.52f * (1f - 0.6f * progress) *
+            (if (bottomHolding && !bottomFinishing) 0.65f else 1f) * neckScale).coerceAtLeast(0f)
+        val neckHalfBase = puddleRx * 0.34f
+
+        if (rippleT >= 0f) {
+            ripplePaint.alpha = (rippleAlpha * alphaFactor * 255f).toInt().coerceIn(0, 255)
+            val rx = dp(24f) * (1f + 1.5f * rippleT)
+            val ry = dp(5f) * (1f + 1.1f * rippleT)
+            val rcx = cx + rippleShift
+            rippleRect.set(rcx - rx, surfaceY - ry, rcx + rx, surfaceY + ry)
+            canvas.drawOval(rippleRect, ripplePaint)
+        }
+
+        fillPaint.alpha = ((if (bottomHolding) 235 else 205) * alpha).toInt().coerceIn(0, 255)
+        outlinePaint.alpha = (48 * alpha).toInt().coerceIn(0, 255)
+        highlightPaint.alpha = (150 * alpha).toInt().coerceIn(0, 255)
+
+        bodyPath.reset()
+        rect.set(cx - puddleRx, surfaceY - puddleRy, cx + puddleRx, surfaceY + puddleRy)
+        bodyPath.addOval(rect, Path.Direction.CW)
+        if (dropR > 0.5f) {
+            val topY = dropCy + dropR * 0.45f
+            if (neckHalfTop > 0.01f) {
+                path.reset()
+                val midY = (topY + surfaceY) / 2f
+                val waist = neckHalfBase * 0.55f
+                path.moveTo(dropCx - neckHalfTop, topY)
+                path.lineTo(dropCx + neckHalfTop, topY)
+                path.quadTo(dropCx + waist, midY, cx + neckHalfBase, surfaceY)
+                path.lineTo(cx - neckHalfBase, surfaceY)
+                path.quadTo(dropCx - waist, midY, dropCx - neckHalfTop, topY)
+                path.close()
+                bodyPath.addPath(path)
+            }
+            rect.set(dropCx - dropR, dropCy - dropR, dropCx + dropR, dropCy + dropR)
+            bodyPath.addOval(rect, Path.Direction.CW)
+        }
+        // Default winding fill unions overlapping sub-paths in one draw call; no stroke
+        // so no internal seams appear where the neck joins the puddle or the drop.
+        canvas.drawPath(bodyPath, fillPaint)
+
+        if (dropR > dp(2f)) {
+            val hlR = dropR * 0.34f
+            val hlCx = dropCx - dropR * 0.28f
+            val hlCy = dropCy - dropR * 0.32f
+            rect.set(hlCx - hlR, hlCy - hlR * 0.7f, hlCx + hlR, hlCy + hlR * 0.7f)
+            canvas.drawOval(rect, highlightPaint)
+        }
     }
 }
 
