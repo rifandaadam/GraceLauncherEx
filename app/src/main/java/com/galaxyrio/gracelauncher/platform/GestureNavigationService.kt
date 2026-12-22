@@ -33,11 +33,14 @@ import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
+import android.view.animation.DecelerateInterpolator
 import android.view.animation.PathInterpolator
 import com.galaxyrio.gracelauncher.data.GestureNavigationSettings
 import com.galaxyrio.gracelauncher.data.GestureNavigationStore
 import java.util.concurrent.Executors
 import kotlin.math.abs
+import kotlin.math.pow
+import kotlin.math.sin
 
 private const val TAG = "GraceGesture"
 
@@ -580,9 +583,11 @@ private class GestureNavigationController(private val service: AccessibilityServ
                     MotionEvent.ACTION_MOVE -> {
                         val inward = if (fromLeft) event.rawX - downX else downX - event.rawX
                         val vertical = abs(event.rawY - downY)
-                        if (inward > dp(4) && inward >= vertical * 0.5f) {
+                        if (!feedbackShown && inward > dp(4) && inward >= vertical * 0.5f) {
                             feedbackShown = true
-                            feedback?.showBack(fromLeft, event.rawY, (inward / dp(36)).coerceIn(0f, 1f))
+                        }
+                        if (feedbackShown) {
+                            feedback?.showBack(fromLeft, event.rawY, inward.coerceAtLeast(0f))
                         }
                         if (!triggered && inward >= dp(36) && inward > vertical) {
                             triggered = true
@@ -750,15 +755,38 @@ private class GestureFeedbackView(context: Context) : View(context) {
         private const val STEAM_RADIUS = 7f
         private const val STEAM_DELAY_MS = 140L
         private const val STEAM_MS = 364L
-        private const val BACK_RETRACT_MS = 252L
+
+        // HyperOS 3 back gesture (MiuiHome GestureBackArrowView): the wave bitmap is
+        // 77 x 787 px and the chevron 18 x 36 px, drawn at raw pixel size (no density
+        // scaling). Width is driven by BackGestureUtils.convertOffset (friction curve).
+        private const val BACK_BITMAP_W = 77f
+        private const val BACK_BITMAP_H = 787f
+        private const val BACK_ARROW_W = 18f
+        private const val BACK_ARROW_H = 36f
+        private const val BACK_ARROW_MAX_ALPHA = 230
+        private const val BACK_READY_PX = 180f
+        private const val BACK_ARROW_IN_MS = 100L
+        private const val BACK_ARROW_OUT_MS = 50L
+        private const val BACK_RETRACT_MS = 100L
+        private const val BACK_WAVE_SEGMENTS = 40
     }
 
     private val waterPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
         color = 0xFF1769AA.toInt()
     }
+    private val backArrowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+        strokeWidth = 5.6f
+        color = Color.WHITE
+        alpha = 0
+    }
     private val path = Path()
     private val interpolator = PathInterpolator(0.4f, 0f, 0.2f, 1f)
+    private val backEase = DecelerateInterpolator(1.5f)
+    private val backFinishEase = DecelerateInterpolator()
     private val steamDx = floatArrayOf(-42f, -14f, 16f, 44f)
     private val steamDy = floatArrayOf(-40f, -70f, -52f, -64f)
 
@@ -776,9 +804,16 @@ private class GestureFeedbackView(context: Context) : View(context) {
     private var backActive = false
     private var backFromLeft = true
     private var backCenterY = 0f
-    private var backProgress = 0f
+    private var backOffsetPx = 0f
     private var backRetractStart = -1L
     private var backRetractFrom = 0f
+    private var backArrowAlpha = 0f
+    private var backArrowAnimStart = -1L
+    private var backArrowAnimFrom = 0f
+    private var backArrowAnimTo = 0f
+    private var backArrowAnimDuration = BACK_ARROW_IN_MS
+    private var backArrowWant = false
+    private var backArrowNeedDraw = false
 
     private var bottomActive = false
     private var bottomProgress = 0f
@@ -810,6 +845,10 @@ private class GestureFeedbackView(context: Context) : View(context) {
         bottomActive = false
         backRetractStart = -1L
         bottomFinishStart = -1L
+        backArrowAnimStart = -1L
+        backArrowAlpha = 0f
+        backArrowWant = false
+        backArrowNeedDraw = false
         removeCallbacks(frameRunnable)
         ticking = false
         if (visibility != INVISIBLE) visibility = INVISIBLE
@@ -822,6 +861,17 @@ private class GestureFeedbackView(context: Context) : View(context) {
             backActive = false
             backRetractStart = -1L
         }
+        if (backArrowAnimStart >= 0) {
+            val f = (now - backArrowAnimStart).toFloat() / backArrowAnimDuration
+            if (f >= 1f) {
+                backArrowAlpha = backArrowAnimTo
+                backArrowAnimStart = -1L
+                if (backArrowAnimTo == 0f) backArrowNeedDraw = false
+            } else {
+                backArrowAlpha = backArrowAnimFrom +
+                    (backArrowAnimTo - backArrowAnimFrom) * backEase.getInterpolation(f)
+            }
+        }
         if (bottomActive && bottomFinishStart >= 0) {
             if (now - bottomFinishStart >= finishDuration(bottomFinishKind)) {
                 bottomActive = false
@@ -829,7 +879,7 @@ private class GestureFeedbackView(context: Context) : View(context) {
             }
         }
         val animating = (backActive && backRetractStart >= 0) ||
-            (bottomActive && bottomFinishStart >= 0)
+            (bottomActive && bottomFinishStart >= 0) || backArrowAnimStart >= 0
         if (!animating) {
             if (!backActive && !bottomActive && visibility != INVISIBLE) {
                 visibility = INVISIBLE
@@ -846,26 +896,67 @@ private class GestureFeedbackView(context: Context) : View(context) {
 
     private fun tongueHeight(progress: Float): Float = TONGUE_MAX_H * progress
 
-    private fun clampBackY(y: Float): Float {
-        val s = width / 300f
-        val half = 190f * s
-        if (half * 2f >= height) return height / 2f
-        return y.coerceIn(half, height - half)
+    // BackGestureUtils.afterFrictionValue / laterFriction / convertOffset (MiuiHome).
+    private fun afterFriction(value: Float, range: Float): Float {
+        if (value <= 0f) return 0f
+        val x = (value / range).coerceAtMost(1f)
+        val x2 = x * x
+        return (((x2 * x) / 3f - x2) + x) * range
     }
 
-    fun showBack(fromLeft: Boolean, y: Float, progress: Float) {
+    private fun friction(offsetPx: Float): Float {
+        if (offsetPx <= 0f) return 0f
+        val f = offsetPx / 360f
+        val threshold = 0.8f
+        return if (f < threshold) f else threshold + afterFriction(f - threshold, 2f) * 0.5f
+    }
+
+    private fun backWaveScale(now: Long): Float {
+        if (!backActive) return 0f
+        if (backRetractStart >= 0) {
+            val f = ((now - backRetractStart).toFloat() / BACK_RETRACT_MS).coerceIn(0f, 1f)
+            return backRetractFrom * (1f - backFinishEase.getInterpolation(f))
+        }
+        return friction(backOffsetPx)
+    }
+
+    private fun animateBackArrow(want: Boolean) {
+        if (want == backArrowWant) return
+        backArrowWant = want
+        if (want) backArrowNeedDraw = true
+        backArrowAnimStart = SystemClock.uptimeMillis()
+        backArrowAnimFrom = backArrowAlpha
+        backArrowAnimTo = if (want) BACK_ARROW_MAX_ALPHA.toFloat() else 0f
+        backArrowAnimDuration = if (want) BACK_ARROW_IN_MS else BACK_ARROW_OUT_MS
+        ensureTick()
+    }
+
+    fun showBack(fromLeft: Boolean, y: Float, offsetPx: Float) {
         backActive = true
         backFromLeft = fromLeft
-        backCenterY = clampBackY(y)
-        backProgress = progress.coerceIn(0f, 1f)
-        backRetractStart = -1L
+        // HyperOS GestureBackArrowView.setStartLocation: startY = touchY - 20 px.
+        backCenterY = y - 20f
+        backOffsetPx = offsetPx.coerceAtLeast(0f)
+        if (backRetractStart >= 0) {
+            // Re-touching during the finish animation cancels it (HyperOS cancelFinishAnim).
+            backRetractStart = -1L
+        }
+        animateBackArrow(backOffsetPx > BACK_READY_PX)
         reveal()
     }
 
     fun finishBack(triggered: Boolean) {
-        if (!backActive || backRetractStart >= 0) return
-        backRetractFrom = backProgress
-        backRetractStart = SystemClock.uptimeMillis()
+        if (!backActive) return
+        val now = SystemClock.uptimeMillis()
+        if (backRetractStart < 0) {
+            backRetractFrom = friction(backOffsetPx)
+            backRetractStart = now
+        }
+        // HyperOS drops the chevron the moment the swipe ends.
+        backArrowWant = false
+        backArrowNeedDraw = false
+        backArrowAlpha = 0f
+        backArrowAnimStart = -1L
         ensureTick()
     }
 
@@ -912,33 +1003,39 @@ private class GestureFeedbackView(context: Context) : View(context) {
     }
 
     private fun drawBack(canvas: Canvas, w: Float, s: Float, now: Long) {
-        val depthF = if (backRetractStart >= 0) {
-            val f = ((now - backRetractStart).toFloat() / BACK_RETRACT_MS).coerceIn(0f, 1f)
-            backRetractFrom * (1f - fosi(f))
-        } else {
-            backProgress
+        val scale = backWaveScale(now)
+        val waveW = BACK_BITMAP_W * scale
+        val waveH = BACK_BITMAP_H
+        if (waveW > 0.5f) {
+            val dir = if (backFromLeft) 1f else -1f
+            val edgeX = if (backFromLeft) 0f else w
+            val topY = backCenterY - waveH / 2f
+            path.reset()
+            path.moveTo(edgeX, topY)
+            for (i in 0..BACK_WAVE_SEGMENTS) {
+                val t = i.toFloat() / BACK_WAVE_SEGMENTS
+                val profile = sin(Math.PI * t).toFloat().pow(3.5f).coerceAtLeast(0f)
+                path.lineTo(edgeX + dir * waveW * profile, topY + waveH * t)
+            }
+            path.lineTo(edgeX, topY + waveH)
+            path.close()
+            canvas.drawPath(path, waterPaint)
         }
-        if (depthF <= 0.001f) return
-        val shoulderX = -24f + 20f * depthF
-        val tipX = -24f + 60f * depthF
-        path.reset()
-        path.moveTo(-24f, 140f)
-        path.lineTo(shoulderX, 140f)
-        path.cubicTo(shoulderX, 240f, tipX, 278f, tipX, 330f)
-        path.cubicTo(tipX, 382f, shoulderX, 420f, shoulderX, 520f)
-        path.lineTo(-24f, 520f)
-        path.close()
-        canvas.save()
-        if (backFromLeft) {
-            canvas.translate(0f, backCenterY)
-        } else {
-            canvas.translate(w, backCenterY)
-            canvas.scale(-1f, 1f)
+        if (backArrowNeedDraw && backRetractStart < 0 && scale > 0.1f) {
+            val dir = if (backFromLeft) 1f else -1f
+            val cx = (if (backFromLeft) 0f else w) + dir * waveW / 2f
+            val cy = backCenterY
+            val left = cx - BACK_ARROW_W / 2f
+            val top = cy - BACK_ARROW_H / 2f
+            val outerX = if (backFromLeft) left + BACK_ARROW_W * 0.80f else left + BACK_ARROW_W * 0.20f
+            val tipX = if (backFromLeft) left + BACK_ARROW_W * 0.19f else left + BACK_ARROW_W * 0.81f
+            backArrowPaint.alpha = backArrowAlpha.toInt().coerceIn(0, 255)
+            path.reset()
+            path.moveTo(outerX, top + BACK_ARROW_H * 0.04f)
+            path.lineTo(tipX, cy)
+            path.lineTo(outerX, top + BACK_ARROW_H * 0.96f)
+            canvas.drawPath(path, backArrowPaint)
         }
-        canvas.scale(s, s)
-        canvas.translate(0f, -330f)
-        canvas.drawPath(path, waterPaint)
-        canvas.restore()
     }
 
     private fun drawBottom(canvas: Canvas, h: Float, s: Float, now: Long) {

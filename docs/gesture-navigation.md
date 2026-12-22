@@ -98,12 +98,19 @@ are deliberately not drawn.
   and fade out over 364 ms.
 - **Quick swipe home**: same 420 ms timeline (drop detaches, vapour rises); cancel
   suppresses the drop/vapour and only retracts the tongue.
-- **Back (left/right edge)**: the cubic water lobe from the reference
-  `gesture_back` enters from the edge, mirrored for the right edge and clamped
-  vertically. Depth `d = progress` (inward / 36 dp) places the tip at `-24 + 60d`
-  and the shoulder at `-24 + 20d`. The lobe stays on screen and keeps tracking the
-  finger after `GLOBAL_ACTION_BACK` has already fired; it retracts over 252 ms only
-  when the finger is lifted or the gesture is cancelled.
+- **Back (left/right edge)**: mirrors the stock HyperOS 3 back gesture from
+  `com.miui.home.recents.GestureBackArrowView` + `BackGestureUtils.convertOffset` +
+  `GesturesBackTouchProcessor` (decompiled from MiuiHome). A full-screen wave
+  (77 x 787 px, profile `sin(pi*t)^3.5`) enters from the edge, vertically centred
+  at `touchY - 20 px`. Its width is `77 * friction(inwardPx / 360)` where
+  `friction` is the HyperOS friction curve (linear until 0.8, then
+  `0.8 + afterFriction(f - 0.8, 2) * 0.5`, max 1.133x); the wave is drawn 1:1 in
+  pixels like HyperOS (no density scale). A white chevron (18 x 36 px, stroke
+  5.6 px) fades in over 100 ms (`DecelerateInterpolator(1.5f)`) once the inward
+  offset passes 180 px, fades out over 50 ms below that, and disappears on
+  release. On finger lift/cancel the wave retracts from its current width to 0
+  over 100 ms (`DecelerateInterpolator`). Colour stays Grace water blue
+  `#1769AA` (HyperOS uses black at 80% alpha).
 - **App switch**: no animation at all — the feedback view hides immediately.
 - **Cost**: one `Path` fill per frame plus up to 4 circles for vapour; no bitmap,
   blur, gradient or shadow; the frame loop stops itself when no animation is active.
