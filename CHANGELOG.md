@@ -1,8 +1,11 @@
 # Changelog
 
-## GraceLauncherEx 1.4.0-1
+## GraceLauncherEx 1.3.2-1
 
-Grace Launcher Ex release based on Grace Launcher 1.4.0.
+Grace Launcher Ex release based on upstream Grace Launcher **1.3.2**
+(https://github.com/Galaxy-rio/GraceLauncher/). The upstream version used in
+earlier fork labels (1.4.0) was incorrect; 1.3.2 is the actual upstream release
+this fork is based on.
 
 ### Gesture navigation
 
@@ -11,7 +14,7 @@ Grace Launcher Ex release based on Grace Launcher 1.4.0.
 - Gesture animation colors now follow Settings → Theme & Wallpaper → Accent color, including dynamic colors.
 - Moved gesture navigation settings under Device Specific → Hyper OS 3 Gesture Navigation.
 - Guarded Enable gesture navigation behind the accessibility service and Switch apps along the bottom edge behind Usage Access.
-- Added a Hide gesture pill toggle using `hide_gesture_line` (requires `WRITE_SECURE_SETTINGS`, grantable via ADB).
+- Added a Hide gesture pill toggle using `hide_gesture_line`. Writes directly with `WRITE_SECURE_SETTINGS` (ADB), or through Shizuku when that permission is not granted.
 - Gestures stay active while the keyboard is open and keep typing in edge and bottom strip areas usable.
 - Keeps gesture overlays ready across screen, configuration, and navigation mode changes.
 
