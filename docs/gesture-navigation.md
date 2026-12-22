@@ -73,19 +73,40 @@ swipes into system actions. No root, no LSPosed, no `SYSTEM_ALERT_WINDOW`.
 
 ### Water-drop animation
 
-Bottom feedback is a light water metaphor, no bitmap, no blur, no gradient:
+`GestureFeedbackView.kt` (split out of the service) draws the feedback as one flat
+neutral fill (`argb(215, 244, 244, 244)`) — same colour as the old pill — with no
+outline, highlight, gradient, blur or bitmap. Model follows `docs/tetesan-air.html`:
+a flat water surface at the bottom edge, a column with a wide base, thin neck and
+round head, and a detaching drop on hold.
 
-- Flat water surface = bottom edge (no persistent line). A small elliptical
-  puddle appears where you touch.
-- Dragging up pulls a round drop up with a tapering (concave quadratic) neck and
-  a slight sine wobble; a highlight ellipse gives it volume.
-- Hold: the neck pinches at 22% of the detach animation, the drop lifts and
-  fades while a ripple ring expands; `GLOBAL_ACTION_RECENTS` fires immediately.
-- Quick swipe home: drop retracts into the surface (ripple, no detach).
-- App switch: drop shrinks while the ripple travels sideways.
-- Cost: one `Path` fill + one highlight oval + one ripple stroke per frame;
-  all `Paint`/`Path`/`RectF` preallocated; `ValueAnimator` only 120-190 ms;
-  nothing drawn while idle.
+Geometry uses `u = min(width / 600, density)` so it matches the reference viewBox on
+phones and caps on tablets. `surfaceY = height + 10u` (body extends 20u below it).
+
+- **Bottom drag**: `rise = smoothstep(upPx / 96dp)`; column height `150u*rise`, base
+  half-width `210u*min(1, rise*1.6)`, neck half-width `(30-19*rise)u`, head radius
+  `28u*min(1, height/70u)`. Sides are the reference cubic profile (wide flare at the
+  surface, steep narrow neck). `cx = clamp(downX + dx*0.18, 80dp, width-80dp)`.
+- **Hold (recents)**: 420 ms timeline. The column collapses over the first 26%
+  (`turun = 1-(1-t/0.26)^3`); the head becomes a detached drop (`r = 26u` shrinking
+  to 0 by t=0.32) flying up `240u*rise` with `(1-(1-s)^2)` easing; 7 vapour circles
+  spread and fade between t=0.17..0.30. `GLOBAL_ACTION_RECENTS` still fires at the
+  80 ms hold, before the animation.
+- **Home / cancel**: no detach — `turun = 1-(1-t/0.85)^3` retracts height, base, neck
+  and head over 220 ms / 160 ms.
+- **Back (left/right edge)**: same column rotated 90° from the edge, no detach and no
+  particles. `length = min(inwardPx, 150u)`, `rise = smoothstep(length/150u)`, base
+  half-width `210u*...`, neck `(30-19*rise)u`, head radius `28u*min(1, length/70u)`,
+  clamped vertically to 56dp..height-88dp. On trigger/cancel it retracts over 150/130
+  ms.
+- **App switch**: a bottom cone ("contong") leaning in the swipe direction. Base
+  half-width `90dp + min(|dx|,160dp)*0.25`, height `6dp + 46dp*smoothstep(|dx|/120dp)`,
+  apex leans `dx*0.42` (clamped), concave cubic sides flare at the surface and narrow
+  steeply at the apex. On trigger it shifts `80dp` in the swipe direction, shrinks
+  and fades over 220 ms.
+- **Cost**: one `Path` fill (+ circle draws for head/drop/vapour); all `Paint`/`Path`
+  preallocated; `ValueAnimator` only while finishing; nothing drawn while idle.
+  `Settings.Global.ANIMATOR_DURATION_SCALE == 0` skips the animation (finish hides
+  immediately).
 
 ### Keeping gestures alive
 

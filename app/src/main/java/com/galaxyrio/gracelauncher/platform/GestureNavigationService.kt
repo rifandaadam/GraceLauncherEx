@@ -2,9 +2,6 @@ package com.galaxyrio.gracelauncher.platform
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
-import android.animation.Animator
-import android.animation.AnimatorListenerAdapter
-import android.animation.ValueAnimator
 import android.app.AppOpsManager
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
@@ -16,13 +13,10 @@ import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.content.res.Configuration
 import android.database.ContentObserver
-import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.Point
-import android.graphics.RectF
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -35,7 +29,6 @@ import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
-import android.view.animation.DecelerateInterpolator
 import com.galaxyrio.gracelauncher.data.GestureNavigationSettings
 import com.galaxyrio.gracelauncher.data.GestureNavigationStore
 import java.util.concurrent.Executors
@@ -585,7 +578,7 @@ private class GestureNavigationController(private val service: AccessibilityServ
                             val vertical = abs(event.rawY - downY)
                             if (inward > dp(4) && inward >= vertical * 0.5f) {
                                 feedbackShown = true
-                                feedback?.showBack(fromLeft, event.rawY, (inward / dp(36)).coerceIn(0f, 1f))
+                                feedback?.showBack(fromLeft, event.rawY, inward)
                             }
                             if (inward >= dp(36) && inward > vertical) {
                                 triggered = true
@@ -671,7 +664,7 @@ private class GestureNavigationController(private val service: AccessibilityServ
                             consumed = true
                             holding = false
                             touchHandler.removeCallbacks(recentsRunnable)
-                            feedback?.showBottom(progress, dx, false)
+                            feedback?.showBottom(up, dx, downX, false)
                             feedback?.finishBottom(GestureFeedbackView.FINISH_SWITCH, dx)
                             haptic(view)
                             switchToPreviousApp()
@@ -689,7 +682,7 @@ private class GestureNavigationController(private val service: AccessibilityServ
                             touchHandler.removeCallbacks(recentsRunnable)
                         }
                         if (up > dp(4) || abs(dx) > dp(8)) {
-                            feedback?.showBottom(progress, dx, holding)
+                            feedback?.showBottom(up, dx, downX, holding)
                         }
                         return true
                     }
@@ -736,335 +729,6 @@ private class GestureNavigationController(private val service: AccessibilityServ
         const val RECENTS_HOLD_MS = 80L
         const val REBUILD_DEBOUNCE_MS = 80L
         const val IME_WATCH_MS = 160L
-    }
-}
-
-private class GestureFeedbackView(context: Context) : View(context) {
-    companion object {
-        const val FINISH_CANCEL = 0
-        const val FINISH_HOME = 1
-        const val FINISH_RECENTS = 2
-        const val FINISH_SWITCH = 3
-    }
-
-    private val density = resources.displayMetrics.density
-    private fun dp(value: Float) = value * density
-
-    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        color = Color.argb(215, 244, 244, 244)
-    }
-    private val outlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = dp(1f)
-        color = Color.argb(48, 0, 0, 0)
-    }
-    private val arrowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeCap = Paint.Cap.ROUND
-        strokeJoin = Paint.Join.ROUND
-        strokeWidth = dp(2.4f)
-        color = Color.argb(255, 28, 28, 28)
-    }
-    private val ripplePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = dp(1.4f)
-        color = Color.argb(160, 244, 244, 244)
-    }
-    private val highlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        color = Color.argb(150, 255, 255, 255)
-    }
-    private val path = Path()
-    private val rect = RectF()
-    private val rippleRect = RectF()
-    private val bodyPath = Path()
-
-    private var animator: ValueAnimator? = null
-    private var alphaFactor = 1f
-    private var scale = 1f
-    private var shiftX = 0f
-
-    private var backActive = false
-    private var backFromLeft = true
-    private var backY = 0f
-    private var backProgress = 0f
-
-    private var bottomActive = false
-    private var bottomProgress = 0f
-    private var bottomDx = 0f
-    private var bottomHolding = false
-    private var bottomFinishing = false
-    private var bottomFinishKind = FINISH_CANCEL
-    private var bottomFinishDir = 1f
-    private var bottomAnimT = 0f
-
-    init {
-        setBackgroundColor(Color.TRANSPARENT)
-        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-        visibility = INVISIBLE
-    }
-
-    private fun cancelAnimator() {
-        animator?.cancel()
-        animator = null
-    }
-
-    private fun animateOut(duration: Long, endScale: Float, endShiftX: Float, onEnd: () -> Unit) {
-        cancelAnimator()
-        val fromAlpha = alphaFactor
-        val fromScale = scale
-        val fromShift = shiftX
-        var cancelled = false
-        val anim = ValueAnimator.ofFloat(0f, 1f).apply {
-            this.duration = duration
-            interpolator = DecelerateInterpolator()
-            addUpdateListener { animation ->
-                val t = animation.animatedValue as Float
-                alphaFactor = fromAlpha * (1f - t)
-                scale = fromScale + (endScale - fromScale) * t
-                shiftX = fromShift + (endShiftX - fromShift) * t
-                invalidate()
-            }
-            addListener(object : AnimatorListenerAdapter() {
-                override fun onAnimationCancel(animation: Animator) {
-                    cancelled = true
-                }
-
-                override fun onAnimationEnd(animation: Animator) {
-                    if (cancelled) return
-                    animator = null
-                    alphaFactor = 1f
-                    scale = 1f
-                    shiftX = 0f
-                    onEnd()
-                    if (!backActive && !bottomActive) visibility = INVISIBLE
-                    invalidate()
-                }
-            })
-        }
-        animator = anim
-        anim.start()
-    }
-
-    fun showBack(fromLeft: Boolean, y: Float, progress: Float) {
-        cancelAnimator()
-        backActive = true
-        backFromLeft = fromLeft
-        backY = y
-        backProgress = progress.coerceIn(0f, 1f)
-        alphaFactor = 1f
-        scale = 1f
-        shiftX = 0f
-        if (visibility != VISIBLE) visibility = VISIBLE
-        invalidate()
-    }
-
-    fun finishBack(triggered: Boolean) {
-        if (!backActive) return
-        val shift = if (triggered) dp(16f) * if (backFromLeft) 1f else -1f else 0f
-        animateOut(if (triggered) 170L else 120L, if (triggered) 1.22f else 0.85f, shift) {
-            backActive = false
-        }
-    }
-
-    fun showBottom(progress: Float, dx: Float, holding: Boolean) {
-        cancelAnimator()
-        bottomActive = true
-        bottomFinishing = false
-        bottomAnimT = 0f
-        bottomProgress = progress.coerceIn(0f, 1f)
-        bottomDx = dx
-        bottomHolding = holding
-        alphaFactor = 1f
-        scale = 1f
-        shiftX = 0f
-        if (visibility != VISIBLE) visibility = VISIBLE
-        invalidate()
-    }
-
-    fun finishBottom(kind: Int, direction: Float = 0f) {
-        if (!bottomActive) return
-        cancelAnimator()
-        bottomFinishing = true
-        bottomFinishKind = kind
-        bottomFinishDir = if (direction >= 0f) 1f else -1f
-        bottomAnimT = 0f
-        val duration = when (kind) {
-            FINISH_RECENTS -> 190L
-            FINISH_SWITCH -> 150L
-            FINISH_CANCEL -> 120L
-            else -> 150L
-        }
-        val anim = ValueAnimator.ofFloat(0f, 1f).apply {
-            this.duration = duration
-            interpolator = DecelerateInterpolator()
-            addUpdateListener { animation ->
-                bottomAnimT = animation.animatedValue as Float
-                invalidate()
-            }
-            addListener(object : AnimatorListenerAdapter() {
-                override fun onAnimationCancel(animation: Animator) {
-                    animator = null
-                }
-
-                override fun onAnimationEnd(animation: Animator) {
-                    if (animator !== animation) return
-                    animator = null
-                    bottomActive = false
-                    bottomFinishing = false
-                    bottomAnimT = 0f
-                    bottomHolding = false
-                    if (!backActive) visibility = INVISIBLE
-                    invalidate()
-                }
-            })
-        }
-        animator = anim
-        anim.start()
-    }
-
-    override fun onDraw(canvas: Canvas) {
-        try {
-            val w = width.toFloat()
-            val h = height.toFloat()
-            if (w <= 0f || h <= 0f) return
-            if (backActive) drawBack(canvas, w, h)
-            if (bottomActive) drawBottom(canvas, w, h)
-        } catch (error: Throwable) {
-            Log.w(TAG, "feedback draw failed", error)
-        }
-    }
-
-    private fun drawBack(canvas: Canvas, w: Float, h: Float) {
-        fillPaint.alpha = (215 * alphaFactor).toInt().coerceIn(0, 255)
-        outlinePaint.alpha = (48 * alphaFactor).toInt().coerceIn(0, 255)
-        arrowPaint.alpha = (255 * alphaFactor).toInt().coerceIn(0, 255)
-        val margin = dp(20f)
-        val travel = dp(44f)
-        val baseX = if (backFromLeft) {
-            margin + dp(8f) + backProgress * travel
-        } else {
-            w - margin - dp(8f) - backProgress * travel
-        }
-        val cx = baseX + shiftX
-        val cy = backY.coerceIn(dp(56f), (h - dp(88f)).coerceAtLeast(dp(56f)))
-        val radius = dp(21f) * scale
-        canvas.drawCircle(cx, cy, radius, fillPaint)
-        canvas.drawCircle(cx, cy, radius, outlinePaint)
-        val arrowW = dp(9f) * scale
-        val arrowH = dp(7.5f) * scale
-        val dir = if (backFromLeft) 1f else -1f
-        path.reset()
-        path.moveTo(cx - dir * arrowW * 0.45f, cy - arrowH)
-        path.lineTo(cx + dir * arrowW * 0.45f, cy)
-        path.lineTo(cx - dir * arrowW * 0.45f, cy + arrowH)
-        canvas.drawPath(path, arrowPaint)
-    }
-
-    private fun drawBottom(canvas: Canvas, w: Float, h: Float) {
-        val cx = (w / 2f + bottomDx * 0.18f).coerceIn(dp(40f), (w - dp(40f)).coerceAtLeast(dp(40f)))
-        val surfaceY = h - dp(4f)
-        val progress = bottomProgress
-        var dropScale = 1f
-        var neckScale = 1f
-        var extraLift = 0f
-        var alpha = 1f
-        var rippleT = -1f
-        var rippleShift = 0f
-        var rippleAlpha = 0f
-
-        if (bottomFinishing) {
-            val t = bottomAnimT.coerceIn(0f, 1f)
-            when (bottomFinishKind) {
-                FINISH_RECENTS -> {
-                    extraLift = dp(42f) * t
-                    dropScale = 1f + 0.24f * t
-                    neckScale = (1f - t / 0.22f).coerceAtLeast(0f)
-                    alpha = 1f - t
-                    rippleT = t
-                    rippleAlpha = (1f - t) * 0.85f
-                }
-                FINISH_SWITCH -> {
-                    dropScale = (1f - t * 2.2f).coerceAtLeast(0f)
-                    neckScale = (1f - t * 2.2f).coerceAtLeast(0f)
-                    alpha = (1f - t * 1.5f).coerceAtLeast(0f)
-                    rippleT = t
-                    rippleShift = bottomFinishDir * dp(44f) * t
-                    rippleAlpha = (1f - t) * 0.8f
-                }
-                FINISH_CANCEL -> {
-                    dropScale = (1f - t).coerceAtLeast(0f)
-                    neckScale = (1f - t).coerceAtLeast(0f)
-                    alpha = 1f - t
-                }
-                else -> {
-                    dropScale = (1f - t).coerceAtLeast(0f)
-                    neckScale = (1f - t * 1.3f).coerceAtLeast(0f)
-                    alpha = 1f - t * 0.9f
-                    rippleT = t
-                    rippleAlpha = (1f - t) * 0.6f
-                }
-            }
-        }
-        alpha *= alphaFactor
-        if (alpha <= 0f) return
-
-        val puddleRx = dp(24f) * (0.6f + 0.4f * progress)
-        val puddleRy = dp(5f) * (0.75f + 0.25f * progress)
-        val dropR = dp(10.5f) * (0.5f + 0.5f * progress) * dropScale
-        val lift = dp(4f) + progress * dp(46f) + extraLift
-        val wobble = kotlin.math.sin(progress * 7.5f + bottomDx * 0.05f) * dp(1.4f) * progress
-        val dropCx = cx + wobble
-        val dropCy = surfaceY - lift
-        val neckHalfTop = (dropR * 0.52f * (1f - 0.6f * progress) *
-            (if (bottomHolding && !bottomFinishing) 0.65f else 1f) * neckScale).coerceAtLeast(0f)
-        val neckHalfBase = puddleRx * 0.34f
-
-        if (rippleT >= 0f) {
-            ripplePaint.alpha = (rippleAlpha * alphaFactor * 255f).toInt().coerceIn(0, 255)
-            val rx = dp(24f) * (1f + 1.5f * rippleT)
-            val ry = dp(5f) * (1f + 1.1f * rippleT)
-            val rcx = cx + rippleShift
-            rippleRect.set(rcx - rx, surfaceY - ry, rcx + rx, surfaceY + ry)
-            canvas.drawOval(rippleRect, ripplePaint)
-        }
-
-        fillPaint.alpha = ((if (bottomHolding) 235 else 205) * alpha).toInt().coerceIn(0, 255)
-        outlinePaint.alpha = (48 * alpha).toInt().coerceIn(0, 255)
-        highlightPaint.alpha = (150 * alpha).toInt().coerceIn(0, 255)
-
-        bodyPath.reset()
-        rect.set(cx - puddleRx, surfaceY - puddleRy, cx + puddleRx, surfaceY + puddleRy)
-        bodyPath.addOval(rect, Path.Direction.CW)
-        if (dropR > 0.5f) {
-            val topY = dropCy + dropR * 0.45f
-            if (neckHalfTop > 0.01f) {
-                path.reset()
-                val midY = (topY + surfaceY) / 2f
-                val waist = neckHalfBase * 0.55f
-                path.moveTo(dropCx - neckHalfTop, topY)
-                path.lineTo(dropCx + neckHalfTop, topY)
-                path.quadTo(dropCx + waist, midY, cx + neckHalfBase, surfaceY)
-                path.lineTo(cx - neckHalfBase, surfaceY)
-                path.quadTo(dropCx - waist, midY, dropCx - neckHalfTop, topY)
-                path.close()
-                bodyPath.addPath(path)
-            }
-            rect.set(dropCx - dropR, dropCy - dropR, dropCx + dropR, dropCy + dropR)
-            bodyPath.addOval(rect, Path.Direction.CW)
-        }
-        // Default winding fill unions overlapping sub-paths in one draw call; no stroke
-        // so no internal seams appear where the neck joins the puddle or the drop.
-        canvas.drawPath(bodyPath, fillPaint)
-
-        if (dropR > dp(2f)) {
-            val hlR = dropR * 0.34f
-            val hlCx = dropCx - dropR * 0.28f
-            val hlCy = dropCy - dropR * 0.32f
-            rect.set(hlCx - hlR, hlCy - hlR * 0.7f, hlCx + hlR, hlCy + hlR * 0.7f)
-            canvas.drawOval(rect, highlightPaint)
-        }
     }
 }
 
