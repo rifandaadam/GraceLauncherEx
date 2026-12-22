@@ -110,12 +110,18 @@ are deliberately not drawn.
   and fade out over 364 ms.
 - **Quick swipe home** (`gesture_home_v2.xml`): the drop (`tetes`, radius 11) lifts
   first `0 -> -36` over 196 ms (`decelerate_quad`), then falls to `+64` over 364 ms
-  (`accelerate_quad`), no vapour. The tongue outline is one continuous curve: a
-  `morph` value (0 before detach, `smoothstep(neckFall)` after) blends the crest
-  height, neck half-width `11 -> 0`, shoulder drop `0.70h -> 0` and the top cap
-  `0.348h -> 4/3*w`, so the connected tongue flows into the smooth no-neck hump
-  without any shape switch. The neck falls faster than the body (130 ms vs 224 ms).
-  Cancel suppresses the drop and only retracts the tongue (shape unchanged).
+  (`accelerate_quad`), no vapour. The drop is drawn torn and dynamic following
+  `docs/gesturesample/TetesanJatuh.kt`: a 36-point outline with wobble
+  (`0.10 * sin(d*120) * cos(2s) + 0.05 * sin(d*180+1) * cos(3s + d*40)`), a tail
+  (`tarik = 0.45 * ekor * max(0, arah * sin(s))^6`, `x` clamped to `±r`) that
+  stretches while rising (`ekor = 1.5a`) and while falling (`ekor = 0.4 + 1.1b`),
+  plus one small fragment shedding off the tail for `0.02 < d < 0.09`. The tongue
+  outline is one continuous curve: a `morph` value (0 before detach,
+  `smoothstep(neckFall)` after) blends the crest height, neck half-width
+  `11 -> 0`, shoulder drop `0.70h -> 0` and the top cap `0.348h -> 4/3*w`, so the
+  connected tongue flows into the smooth no-neck hump without any shape switch.
+  The neck falls faster than the body (130 ms vs 224 ms). Cancel suppresses the
+  drop and only retracts the tongue (shape unchanged).
 - **Back (left/right edge)**: mirrors the stock HyperOS 3 back gesture from
   `com.miui.home.recents.GestureBackArrowView` + `BackGestureUtils.convertOffset` +
   `GesturesBackTouchProcessor` (decompiled from MiuiHome). A full-screen wave

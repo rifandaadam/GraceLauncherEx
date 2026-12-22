@@ -48,6 +48,8 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import java.util.concurrent.Executors
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.max
 import kotlin.math.pow
 import kotlin.math.sin
 
@@ -810,6 +812,7 @@ private class GestureFeedbackView(context: Context, accentColor: Int) : View(con
         private const val BACK_ARROW_OUT_MS = 50L
         private const val BACK_RETRACT_MS = 100L
         private const val BACK_WAVE_SEGMENTS = 40
+        private const val DROP_SEGMENTS = 36
     }
 
     private val waterPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -1160,19 +1163,40 @@ private class GestureFeedbackView(context: Context, accentColor: Int) : View(con
 
     private fun drawDropFall(canvas: Canvas, startH: Float, elapsed: Long) {
         val dropY = 600f - startH
-        val offset = when {
-            elapsed < HOME_DROP_UP_MS -> {
-                val f = (elapsed.toFloat() / HOME_DROP_UP_MS).coerceIn(0f, 1f)
-                // decelerate_quad: Interpolator(1) -> (1 - f)^2 maps 0..1 progress
-                val v = 1f - (1f - f) * (1f - f)
-                -HOME_DROP_UP_UNITS * v
-            }
-            else -> {
-                val f = ((elapsed - HOME_DROP_UP_MS).toFloat() / HOME_DROP_FALL_MS).coerceIn(0f, 1f)
-                -HOME_DROP_UP_UNITS + (HOME_DROP_UP_UNITS + HOME_DROP_FALL_UNITS) * f * f
-            }
+        val rising = elapsed < HOME_DROP_UP_MS
+        val upF = (elapsed.toFloat() / HOME_DROP_UP_MS).coerceIn(0f, 1f)
+        // decelerate_quad: Interpolator(1) -> (1 - f)^2 maps 0..1 progress
+        val a = if (rising) 1f - upF else 0f
+        val b = if (rising) 0f else ((elapsed - HOME_DROP_UP_MS).toFloat() / HOME_DROP_FALL_MS).coerceIn(0f, 1f)
+        val offset = -HOME_DROP_UP_UNITS * (1f - a * a) +
+            (HOME_DROP_UP_UNITS + HOME_DROP_FALL_UNITS) * b * b
+        // Reference TetesanJatuh.kt timeline in 2.8 s cycle units.
+        val d = if (rising) upF * 0.07f else 0.07f + b * 0.17f
+        val ekor = if (rising) 1.5f * a else 0.4f + 1.1f * b
+        drawTornDrop(canvas, 150f, dropY + offset, d, rising, ekor)
+    }
+
+    private fun drawTornDrop(canvas: Canvas, cx: Float, cy: Float, d: Float, rising: Boolean, ekor: Float) {
+        val r = DROP_RADIUS
+        val arah = if (rising) 1f else -1f
+        val wobble = sin(d * 120f)
+        path.reset()
+        for (i in 0 until DROP_SEGMENTS) {
+            val s = i / DROP_SEGMENTS.toFloat() * 6.2831855f
+            val goyang = 0.10f * wobble * cos(2f * s) +
+                0.05f * sin(d * 180f + 1f) * cos(3f * s + d * 40f)
+            val tarik = 0.45f * ekor * max(0f, arah * sin(s)).pow(6)
+            val x = cx + (r * (1f + goyang) * cos(s)).coerceIn(-r, r) + tarik * 0.8f * wobble
+            val y = cy + r * (1f + goyang + tarik) * sin(s)
+            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
         }
-        canvas.drawCircle(150f, dropY + offset, DROP_RADIUS, waterPaint)
+        path.close()
+        canvas.drawPath(path, waterPaint)
+        // One small fragment sheds off the tail.
+        val t = (d - 0.02f) / 0.07f
+        if (t > 0f && t < 1f) {
+            canvas.drawCircle(cx - 4f * t, cy + arah * (r + 4f + 8f * t), 2.5f * (1f - t), waterPaint)
+        }
     }
 
     private fun drawDropAndSteam(canvas: Canvas, startH: Float, elapsed: Long) {
