@@ -31,7 +31,7 @@ jobs:
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
           sdkmanager_bin=$(ls "$SDK_ROOT"/cmdline-tools/*/bin/sdkmanager | head -n 1)
           yes | "$sdkmanager_bin" --licenses >/dev/null || true
-          "$sdkmanager_bin" --install "platforms;android-37" "build-tools;36.1.0"
+          "$sdkmanager_bin" --install "platforms;android-37.0" "build-tools;36.1.0"
 
       - uses: gradle/actions/setup-gradle@v4
 
