@@ -79,8 +79,10 @@ detaching drop and 4 vapour circles. The frame loop is driven by
 `SystemClock.uptimeMillis()` + `postOnAnimation` (no per-gesture `ValueAnimator`),
 all `Paint`/`Path` preallocated, nothing drawn while idle.
 
-Reference space is 300 x 600 units, mapped to the screen with `s = width / 300`
-and `ty = height - 600 * s`. Timings use `fast_out_slow_in`. The pill (`pil`), the
+Reference space is 300 x 600 units, mapped to the screen at a fixed pixel scale
+`s = min(width, height) / 300` (same raw-pixel measurement as the back gesture, so
+the bottom feedback keeps the same physical size in portrait and landscape) and
+centred horizontally. Timings use `fast_out_slow_in`. The pill (`pil`), the
 white hold ring (`cincin`), the demo app cards and the `pindah_aplikasi` animation
 are deliberately not drawn.
 
@@ -96,8 +98,12 @@ are deliberately not drawn.
   over 196 ms starting at +84 ms. Four `uap` vapour circles (radius 7, offsets
   `dx = -42/-14/16/44`, `dy = -40/-70/-52/-64`) appear at +140 ms, shrink to 20%
   and fade out over 364 ms.
-- **Quick swipe home**: same 420 ms timeline (drop detaches, vapour rises); cancel
-  suppresses the drop/vapour and only retracts the tongue.
+- **Quick swipe home** (`gesture_home_v2.xml`): the drop (`tetes`, radius 11) lifts
+  first `0 -> -36` over 196 ms (`decelerate_quad`), then falls to `+64` over 364 ms
+  (`accelerate_quad`), no vapour. After the drop detaches (home and recents), the
+  tongue's neck narrows to 82% and its top becomes a smooth dome instead of the
+  flat/cusp top, keeping a sticky meniscus look while it retracts over 224 ms.
+  Cancel suppresses the drop and only retracts the tongue (shape unchanged).
 - **Back (left/right edge)**: mirrors the stock HyperOS 3 back gesture from
   `com.miui.home.recents.GestureBackArrowView` + `BackGestureUtils.convertOffset` +
   `GesturesBackTouchProcessor` (decompiled from MiuiHome). A full-screen wave

@@ -746,6 +746,8 @@ private class GestureFeedbackView(context: Context) : View(context) {
         const val FINISH_SWITCH = 3
 
         private const val TONGUE_MAX_H = 42f
+        private const val TONGUE_NECK_HALF = 11f
+        private const val TONGUE_DETACH_NARROW = 0.82f
         private const val TONGUE_RETRACT_MS = 224L
         private const val DROP_RADIUS = 11f
         private const val DROP_RISE_UNITS = 70f
@@ -755,6 +757,10 @@ private class GestureFeedbackView(context: Context) : View(context) {
         private const val STEAM_RADIUS = 7f
         private const val STEAM_DELAY_MS = 140L
         private const val STEAM_MS = 364L
+        private const val HOME_DROP_UP_UNITS = 36f
+        private const val HOME_DROP_UP_MS = 196L
+        private const val HOME_DROP_FALL_UNITS = 64f
+        private const val HOME_DROP_FALL_MS = 364L
 
         // HyperOS 3 back gesture (MiuiHome GestureBackArrowView): the wave bitmap is
         // 77 x 787 px and the chevron 18 x 36 px, drawn at raw pixel size (no density
@@ -891,8 +897,11 @@ private class GestureFeedbackView(context: Context) : View(context) {
         return true
     }
 
-    private fun finishDuration(kind: Int): Long =
-        if (kind == FINISH_CANCEL) TONGUE_RETRACT_MS else STEAM_DELAY_MS + STEAM_MS
+    private fun finishDuration(kind: Int): Long = when (kind) {
+        FINISH_CANCEL -> TONGUE_RETRACT_MS
+        FINISH_HOME -> HOME_DROP_UP_MS + HOME_DROP_FALL_MS
+        else -> STEAM_DELAY_MS + STEAM_MS
+    }
 
     private fun tongueHeight(progress: Float): Float = TONGUE_MAX_H * progress
 
@@ -993,16 +1002,16 @@ private class GestureFeedbackView(context: Context) : View(context) {
             val w = width.toFloat()
             val h = height.toFloat()
             if (w <= 0f || h <= 0f) return
-            val s = w / 300f
+            val s = kotlin.math.min(w, h) / 300f
             val now = SystemClock.uptimeMillis()
-            if (backActive) drawBack(canvas, w, s, now)
-            if (bottomActive) drawBottom(canvas, h, s, now)
+            if (backActive) drawBack(canvas, w, now)
+            if (bottomActive) drawBottom(canvas, w, h, s, now)
         } catch (error: Throwable) {
             Log.w(TAG, "feedback draw failed", error)
         }
     }
 
-    private fun drawBack(canvas: Canvas, w: Float, s: Float, now: Long) {
+    private fun drawBack(canvas: Canvas, w: Float, now: Long) {
         val scale = backWaveScale(now)
         val waveW = BACK_BITMAP_W * scale
         val waveH = BACK_BITMAP_H
@@ -1038,10 +1047,11 @@ private class GestureFeedbackView(context: Context) : View(context) {
         }
     }
 
-    private fun drawBottom(canvas: Canvas, h: Float, s: Float, now: Long) {
+    private fun drawBottom(canvas: Canvas, w: Float, h: Float, s: Float, now: Long) {
         val ty = h - 600f * s
+        val left = (w - 300f * s) / 2f
         canvas.save()
-        canvas.translate(0f, ty)
+        canvas.translate(left, ty)
         canvas.scale(s, s)
         if (bottomActive) {
             val finishing = bottomFinishStart >= 0
@@ -1053,29 +1063,60 @@ private class GestureFeedbackView(context: Context) : View(context) {
             } else {
                 startH
             }
-            drawTongue(canvas, tongueH)
-            if (finishing && bottomFinishKind != FINISH_CANCEL && bottomFinishKind != FINISH_SWITCH) {
-                drawDropAndSteam(canvas, startH, elapsed)
+            val detached = finishing && bottomFinishKind != FINISH_CANCEL &&
+                bottomFinishKind != FINISH_SWITCH
+            drawTongue(canvas, tongueH, detached)
+            when {
+                finishing && bottomFinishKind == FINISH_RECENTS -> drawDropAndSteam(canvas, startH, elapsed)
+                finishing && bottomFinishKind == FINISH_HOME -> drawDropFall(canvas, startH, elapsed)
             }
         }
         canvas.restore()
     }
 
-    private fun drawTongue(canvas: Canvas, height: Float) {
+    private fun drawTongue(canvas: Canvas, height: Float, detached: Boolean) {
         if (height <= 0.05f) return
         val top = 600f - height
         val shoulderY = 600f - 0.30f * height
         val baseCtrlY = 600f - 0.05f * height
-        val topCtrlY = top - 0.348f * height
+        // Connected: top has the reference's concave cusp (top - 0.348h).
+        // After the drop detaches the neck narrows slightly and the top becomes a
+        // smooth dome, keeping a sticky meniscus look while the tongue retracts.
+        val neckHalf = TONGUE_NECK_HALF * if (detached) TONGUE_DETACH_NARROW else 1f
+        val topL = 150f - neckHalf
+        val topR = 150f + neckHalf
         path.reset()
         path.moveTo(40f, 610f)
         path.lineTo(40f, 600f)
-        path.cubicTo(111.5f, baseCtrlY, 139f, shoulderY, 139f, top)
-        path.cubicTo(139f, topCtrlY, 161f, topCtrlY, 161f, top)
-        path.cubicTo(161f, shoulderY, 188.5f, baseCtrlY, 260f, 600f)
+        path.cubicTo(111.5f, baseCtrlY, topL, shoulderY, topL, top)
+        if (detached) {
+            val dome = 0.28f * height
+            path.cubicTo(topL, top - dome, topR, top - dome, topR, top)
+        } else {
+            val topCtrlY = top - 0.348f * height
+            path.cubicTo(topL, topCtrlY, topR, topCtrlY, topR, top)
+        }
+        path.cubicTo(topR, shoulderY, 188.5f, baseCtrlY, 260f, 600f)
         path.lineTo(260f, 610f)
         path.close()
         canvas.drawPath(path, waterPaint)
+    }
+
+    private fun drawDropFall(canvas: Canvas, startH: Float, elapsed: Long) {
+        val dropY = 600f - startH
+        val offset = when {
+            elapsed < HOME_DROP_UP_MS -> {
+                val f = (elapsed.toFloat() / HOME_DROP_UP_MS).coerceIn(0f, 1f)
+                // decelerate_quad: Interpolator(1) -> (1 - f)^2 maps 0..1 progress
+                val v = 1f - (1f - f) * (1f - f)
+                -HOME_DROP_UP_UNITS * v
+            }
+            else -> {
+                val f = ((elapsed - HOME_DROP_UP_MS).toFloat() / HOME_DROP_FALL_MS).coerceIn(0f, 1f)
+                -HOME_DROP_UP_UNITS + (HOME_DROP_UP_UNITS + HOME_DROP_FALL_UNITS) * f * f
+            }
+        }
+        canvas.drawCircle(150f, dropY + offset, DROP_RADIUS, waterPaint)
     }
 
     private fun drawDropAndSteam(canvas: Canvas, startH: Float, elapsed: Long) {
