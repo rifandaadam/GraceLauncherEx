@@ -1489,5 +1489,7 @@
     <string name="gesture_navigation_usage_access_summary">Required for switching between recently used apps.</string>
     <string name="gesture_navigation_hide_pill">Hide gesture pill</string>
     <string name="gesture_navigation_hide_pill_summary">Hide the HyperOS bottom gesture indicator.</string>
-    <string name="gesture_navigation_hide_pill_requires_access">Grant with adb: pm grant %1$s android.permission.WRITE_SECURE_SETTINGS</string>
+    <string name="gesture_navigation_hide_pill_shizuku">Written through Shizuku.</string>
+    <string name="gesture_navigation_hide_pill_shizuku_request">Tap to request Shizuku permission and write the setting.</string>
+    <string name="gesture_navigation_hide_pill_requires_access">Start Shizuku, or grant WRITE_SECURE_SETTINGS via ADB, to control it here.</string>
 </resources>

@@ -54,6 +54,12 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.GraceLauncher"
         tools:targetApi="33">
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:exported="true"
+            android:multiprocess="false"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
         <!-- The official Breezy notifier requires an exported receiver and defines no
              sender permission. Payloads are ignored; signals only coalesce a read of
              the permission-protected, package-verified provider while enabled. -->

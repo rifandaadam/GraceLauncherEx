@@ -139,11 +139,6 @@ class GestureNavigationService : AccessibilityService() {
             GestureDiag.log(context, "hide_gesture_line write failed", it)
         }.getOrDefault(false)
 
-        internal fun openGestureNavigationSettings(context: Context) {
-            if (start(context, Intent("com.android.settings.GESTURE_NAVIGATION_SETTINGS"))) return
-            openNavigationModeSettings(context)
-        }
-
         internal fun hasUsageAccess(context: Context): Boolean {
             val appOps = context.getSystemService(AppOpsManager::class.java) ?: return false
             val mode = runCatching {

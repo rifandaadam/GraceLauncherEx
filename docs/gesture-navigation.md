@@ -58,6 +58,12 @@ swipes into system actions. No root, no LSPosed, no `SYSTEM_ALERT_WINDOW`.
 - `platform/GestureDiag.kt`
   - Diagnostics: logcat tag `GraceGesture` always; rolling file
     `files/gesture_debug.log` in debuggable builds.
+- `platform/ShizukuPill.kt`
+  - Writes `Settings.Global.hide_gesture_line` through a running Shizuku shell
+    (`IShizukuService.newProcess` -> `settings put global hide_gesture_line 0/1`),
+    because HyperOS hides its own "Hide full screen indicator" preference when a
+    third-party launcher is the default home. Requests Shizuku permission on first
+    toggle; falls back to the direct write when `WRITE_SECURE_SETTINGS` is granted.
 - `res/xml/gesture_navigation_service.xml` — service metadata.
 
 ### Gesture behaviour

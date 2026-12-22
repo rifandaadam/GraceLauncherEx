@@ -2,6 +2,9 @@
 
 package com.galaxyrio.gracelauncher.ui.settings
 
+import android.content.pm.PackageManager
+import android.os.Handler
+import android.os.Looper
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
@@ -21,8 +24,10 @@ import com.galaxyrio.gracelauncher.R
 import com.galaxyrio.gracelauncher.data.GestureNavigationSettings
 import com.galaxyrio.gracelauncher.data.GestureNavigationStore
 import com.galaxyrio.gracelauncher.platform.GestureNavigationService
+import com.galaxyrio.gracelauncher.platform.ShizukuPill
 import com.galaxyrio.gracelauncher.ui.components.LauncherIcon
 import com.galaxyrio.gracelauncher.ui.components.LauncherSymbol
+import rikka.shizuku.Shizuku
 
 @Composable
 internal fun DeviceSpecificSettingsScreen(onBack: () -> Unit, navigate: (SettingsPage) -> Unit) {
@@ -50,6 +55,9 @@ internal fun GestureNavigationSettingsScreen(onBack: () -> Unit) {
     var gestureNavigationActive by remember { mutableStateOf(GestureNavigationService.isGestureNavigation(context)) }
     var pillHidden by remember { mutableStateOf(GestureNavigationService.isGesturePillHidden(context)) }
     var canHidePill by remember { mutableStateOf(GestureNavigationService.canHideGesturePill(context)) }
+    var shizukuAvailable by remember { mutableStateOf(ShizukuPill.isAvailable()) }
+    var shizukuGranted by remember { mutableStateOf(ShizukuPill.hasPermission()) }
+    var pendingPillHidden by remember { mutableStateOf<Boolean?>(null) }
     DisposableEffect(lifecycle, context) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -59,13 +67,27 @@ internal fun GestureNavigationSettingsScreen(onBack: () -> Unit) {
                 gestureNavigationActive = GestureNavigationService.isGestureNavigation(context)
                 pillHidden = GestureNavigationService.isGesturePillHidden(context)
                 canHidePill = GestureNavigationService.canHideGesturePill(context)
+                shizukuAvailable = ShizukuPill.isAvailable()
+                shizukuGranted = ShizukuPill.hasPermission()
             }
         }
         lifecycle.addObserver(observer)
         val listener = GestureNavigationStore.registerListener(context) { settings = it }
+        val shizukuListener = Shizuku.OnRequestPermissionResultListener { _, grantResult ->
+            Handler(Looper.getMainLooper()).post {
+                shizukuGranted = grantResult == PackageManager.PERMISSION_GRANTED
+                val pending = pendingPillHidden
+                if (shizukuGranted && pending != null) {
+                    if (ShizukuPill.setPillHidden(context, pending)) pillHidden = pending
+                    pendingPillHidden = null
+                }
+            }
+        }
+        ShizukuPill.addPermissionListener(shizukuListener)
         onDispose {
             lifecycle.removeObserver(observer)
             GestureNavigationStore.unregisterListener(context, listener)
+            ShizukuPill.removePermissionListener(shizukuListener)
         }
     }
     fun update(transform: (GestureNavigationSettings) -> GestureNavigationSettings) {
@@ -151,18 +173,31 @@ internal fun GestureNavigationSettingsScreen(onBack: () -> Unit) {
                 }
             }
             item {
+                val canWritePill = canHidePill || shizukuGranted
+                val pillWritable = canWritePill || shizukuAvailable
                 SettingsToggleItem(
                     stringResource(R.string.gesture_navigation_hide_pill),
                     stringResource(
-                        if (canHidePill) R.string.gesture_navigation_hide_pill_summary
-                        else R.string.gesture_navigation_hide_pill_requires_access,
-                        context.packageName,
+                        when {
+                            canHidePill -> R.string.gesture_navigation_hide_pill_summary
+                            shizukuGranted -> R.string.gesture_navigation_hide_pill_shizuku
+                            shizukuAvailable -> R.string.gesture_navigation_hide_pill_shizuku_request
+                            else -> R.string.gesture_navigation_hide_pill_requires_access
+                        },
                     ),
                     pillHidden, 0, 1, "gesture_navigation_hide_pill",
-                    enabled = canHidePill,
+                    enabled = pillWritable,
                 ) { hidden ->
-                    if (GestureNavigationService.setGesturePillHidden(context, hidden)) {
-                        pillHidden = hidden
+                    if (canWritePill) {
+                        val written = if (canHidePill) {
+                            GestureNavigationService.setGesturePillHidden(context, hidden)
+                        } else {
+                            ShizukuPill.setPillHidden(context, hidden)
+                        }
+                        if (written) pillHidden = hidden
+                    } else {
+                        pendingPillHidden = hidden
+                        ShizukuPill.requestPermission()
                     }
                 }
             }
